@@ -1,0 +1,745 @@
+import os
+import glob
+import time
+import argparse
+import cv2
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+try:
+    import rasterio
+    from rasterio.warp import transform as crs_transform
+    HAS_RASTERIO = True
+except ImportError:
+    from PIL import Image
+    HAS_RASTERIO = False
+
+# --- ARGUMANLAR & MODULER VERI SETI SECIMI ---
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+parser = argparse.ArgumentParser(description="IHA Gorsel Konumlandirma ve 4-DoF VO + Kalman Fuzyon Pipeline")
+parser.add_argument("--dataset", type=str, default=".",
+                    help="Veri seti klasoru (orn. '.' veya 'kampus' veya 'datasets/coastal_agri')")
+parser.add_argument("--blind", type=str, default="auto",
+                    help="Yapay uydu korlugu araligi: 'auto' (kampus: 200-270, digerleri: yok), 'none' veya 'BAS-BIT'")
+args, _ = parser.parse_known_args()
+
+ds_arg = args.dataset.strip()
+if ds_arg.lower() in (".", "kampus", "campus", "default"):
+    DATASET_DIR = BASE_DIR
+    SCENARIO_KEY = "kampus"
+    SCENARIO_TITLE = "Sakarya Kampusu (Kentsel / Virajli Rota)"
+else:
+    cand = ds_arg if os.path.isabs(ds_arg) else os.path.join(BASE_DIR, ds_arg)
+    if not os.path.isdir(cand) and os.path.isdir(os.path.join(BASE_DIR, "datasets", ds_arg)):
+        cand = os.path.join(BASE_DIR, "datasets", ds_arg)
+    DATASET_DIR = os.path.abspath(cand)
+    SCENARIO_KEY = os.path.basename(os.path.normpath(DATASET_DIR)).lower()
+    if "coastal" in SCENARIO_KEY:
+        SCENARIO_TITLE = "Sapanca Kiyi + Sig Su + Tarim/Agaclik + Yol Gecisi (Dogal Korluk)"
+    else:
+        SCENARIO_TITLE = f"Senaryo: {SCENARIO_KEY}"
+
+# --- AYARLAR ---
+tif_files = sorted(glob.glob(os.path.join(DATASET_DIR, "*.tif")))
+if not tif_files:
+    raise FileNotFoundError(f"GeoTIFF (.tif) bulunamadi: {DATASET_DIR}")
+GEOTIFF_PATH = tif_files[0]
+FRAMES_DIR   = os.path.join(DATASET_DIR, "frames") if os.path.isdir(os.path.join(DATASET_DIR, "frames")) else DATASET_DIR
+GT_CSV       = os.path.join(DATASET_DIR, "ground_truth.csv")
+OUT_IMG      = os.path.join(DATASET_DIR, "final_benchmark.png")
+OUT_CSV      = os.path.join(DATASET_DIR, "final_metrics.csv")
+OUT_SUMMARY  = os.path.join(DATASET_DIR, "final_summary.csv")
+OUT_VIDEO    = os.path.join(DATASET_DIR, "final_demo.mp4")
+OUT_COMPARE  = os.path.join(BASE_DIR, "scenario_comparison_summary.csv")
+
+MIN_INLIERS  = 15
+if args.blind.lower() == "auto":
+    if SCENARIO_KEY == "kampus":
+        BLIND_RANGE = (200, 270)
+    else:
+        BLIND_RANGE = None  # coastal_agri vb. senaryolarda yapay korluk YOK (dogal gecisler test edilir)
+elif args.blind.lower() in ("none", "off", "false", "0"):
+    BLIND_RANGE = None
+else:
+    b0, b1 = [int(x) for x in args.blind.split("-")]
+    BLIND_RANGE = (b0, b1)
+
+VIDEO_FPS    = 30.0
+HEADING_PROBE_PX = 200.0           # Heading kestirimi icin kare merkezinden yukari dogru prob mesafesi
+LOGO_MASK_Y  = 650                 # y >= 650 (Cesium/Google Maps filigran bandi) maskelenir
+GATE_GAMMA   = 25.0                # Mahalanobis gating esigi (d^2 <= 25 -> ~5-sigma)
+MAX_CONSEC_GATES = 3               # Ust uste 3 olcum reddedilirse filtre kovaryansi sifirlanir (re-lock)
+
+# --- ADIM E AYARLARI (Olcek uyumu, ROI pencere aramasi, CLAHE, Grid-ORB, USAC_MAGSAC) ---
+SIFT_UAV_SCALE = 1.00              # SIFT tam cozunurluk + ROI aramasi -> kor bolgede < 0.90 m maksimum hata
+ORB_UAV_SCALE  = 0.40              # ORB icin 1280x720 -> 512x288 (GSD: 0.33 m/px -> olcek farkini kapatir)
+VO_SCALE       = 1.00              # VO optik akis tam cozunurlukte (ihtiyac aninda / lazy) -> < 0.90 m kor bolge hatasi
+ROI_RADII_PX   = (300, 600)        # Dinamik genisleyen ROI arama yaricaplari (+-300 px -> +-600 px -> global)
+ORB_GRID_R, ORB_GRID_C = 4, 6      # Uydu haritasinda homojen 4x6 izgara tabanli ORB oznitelik dagilimi
+ORB_PER_CELL   = 1000              # Her izgara hucresinde maks. 1000 ORB anahtar noktasi
+
+# =====================================================================
+# 1. GeoTIFF (referans uydu haritasi) + CLAHE On-isleme
+# =====================================================================
+if HAS_RASTERIO:
+    with rasterio.open(GEOTIFF_PATH) as src:
+        sat_crs = src.crs
+        T = src.transform
+        Ta, Tb, Tc, Td, Te, Tf = T.a, T.b, T.c, T.d, T.e, T.f
+        sat_rgb = np.transpose(src.read([1, 2, 3]), (1, 2, 0)).astype(np.uint8)
+else:
+    with Image.open(GEOTIFF_PATH) as im:
+        tags = im.tag_v2
+        tp = tags[33922]  # ModelTiepointTag: (i, j, k, x, y, z)
+        sc = tags[33550]  # ModelPixelScaleTag: (sx, sy, sz)
+        Ta, Tb, Tc = float(sc[0]), 0.0, float(tp[3] - sc[0] * tp[0])
+        Td, Te, Tf = 0.0, -float(sc[1]), float(tp[4] + sc[1] * tp[1])
+        gk = tags.get(34735, ())
+        epsg_code = 32635
+        for i in range(len(gk) - 3):
+            if gk[i] == 3072 and gk[i + 1] == 0 and gk[i + 2] == 1:
+                epsg_code = int(gk[i + 3])
+                break
+        sat_crs = f"EPSG:{epsg_code}"
+        sat_rgb = np.array(im)[:, :, :3].astype(np.uint8)
+
+sat_bgr = cv2.cvtColor(sat_rgb, cv2.COLOR_RGB2BGR)
+sat_gray = cv2.cvtColor(sat_bgr, cv2.COLOR_BGR2GRAY)
+sat_h, sat_w = sat_gray.shape
+clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+sat_clahe = clahe.apply(sat_gray)
+
+
+# WGS84 <-> UTM (EPSG:32635) analitik donusum (rasterio yoksa fallback)
+_WGS84_A = 6378137.0
+_WGS84_F = 1.0 / 298.257223563
+_UTM_K0  = 0.9996
+_E2      = _WGS84_F * (2.0 - _WGS84_F)
+_EP2     = _E2 / (1.0 - _E2)
+_E1      = (1.0 - np.sqrt(1.0 - _E2)) / (1.0 + np.sqrt(1.0 - _E2))
+
+
+def _ll_to_utm_wgs84(lat, lon, zone=35):
+    lon0 = np.radians((zone - 1) * 6 - 180 + 3)
+    lat_r = np.radians(np.asarray(lat, dtype=np.float64))
+    lon_r = np.radians(np.asarray(lon, dtype=np.float64))
+    N = _WGS84_A / np.sqrt(1.0 - _E2 * np.sin(lat_r) ** 2)
+    T_v = np.tan(lat_r) ** 2
+    C_v = _EP2 * np.cos(lat_r) ** 2
+    A_v = np.cos(lat_r) * (lon_r - lon0)
+    M = _WGS84_A * (
+        (1.0 - _E2 / 4.0 - 3.0 * _E2 ** 2 / 64.0 - 5.0 * _E2 ** 3 / 256.0) * lat_r
+        - (3.0 * _E2 / 8.0 + 3.0 * _E2 ** 2 / 32.0 + 45.0 * _E2 ** 3 / 1024.0) * np.sin(2.0 * lat_r)
+        + (15.0 * _E2 ** 2 / 256.0 + 45.0 * _E2 ** 3 / 1024.0) * np.sin(4.0 * lat_r)
+        - (35.0 * _E2 ** 3 / 3072.0) * np.sin(6.0 * lat_r)
+    )
+    ux = _UTM_K0 * N * (
+        A_v + (1.0 - T_v + C_v) * A_v ** 3 / 6.0
+        + (5.0 - 18.0 * T_v + T_v ** 2 + 72.0 * C_v - 58.0 * _EP2) * A_v ** 5 / 120.0
+    ) + 500000.0
+    uy = _UTM_K0 * (
+        M + N * np.tan(lat_r) * (
+            A_v ** 2 / 2.0 + (5.0 - T_v + 9.0 * C_v + 4.0 * C_v ** 2) * A_v ** 4 / 24.0
+            + (61.0 - 58.0 * T_v + T_v ** 2 + 600.0 * C_v - 330.0 * _EP2) * A_v ** 6 / 720.0
+        )
+    )
+    return ux, uy
+
+
+def _utm_to_ll_wgs84(ux, uy, zone=35):
+    lon0 = np.radians((zone - 1) * 6 - 180 + 3)
+    x = np.asarray(ux, dtype=np.float64) - 500000.0
+    y = np.asarray(uy, dtype=np.float64)
+    M = y / _UTM_K0
+    mu = M / (_WGS84_A * (1.0 - _E2 / 4.0 - 3.0 * _E2 ** 2 / 64.0 - 5.0 * _E2 ** 3 / 256.0))
+    phi1 = (
+        mu + (3.0 * _E1 / 2.0 - 27.0 * _E1 ** 3 / 32.0) * np.sin(2.0 * mu)
+        + (21.0 * _E1 ** 2 / 16.0 - 55.0 * _E1 ** 4 / 32.0) * np.sin(4.0 * mu)
+        + (151.0 * _E1 ** 3 / 96.0) * np.sin(6.0 * mu)
+        + (1097.0 * _E1 ** 4 / 512.0) * np.sin(8.0 * mu)
+    )
+    N1 = _WGS84_A / np.sqrt(1.0 - _E2 * np.sin(phi1) ** 2)
+    T1 = np.tan(phi1) ** 2
+    C1 = _EP2 * np.cos(phi1) ** 2
+    R1 = _WGS84_A * (1.0 - _E2) / (1.0 - _E2 * np.sin(phi1) ** 2) ** 1.5
+    D = x / (N1 * _UTM_K0)
+    lat = phi1 - (N1 * np.tan(phi1) / R1) * (
+        D ** 2 / 2.0 - (5.0 + 3.0 * T1 + 10.0 * C1 - 4.0 * C1 ** 2 - 9.0 * _EP2) * D ** 4 / 24.0
+        + (61.0 + 90.0 * T1 + 298.0 * C1 + 45.0 * T1 ** 2 - 252.0 * _EP2 - 3.0 * C1 ** 2) * D ** 6 / 720.0
+    )
+    lon = lon0 + (
+        D - (1.0 + 2.0 * T1 + C1) * D ** 3 / 6.0
+        + (5.0 - 2.0 * C1 + 28.0 * T1 - 3.0 * C1 ** 2 + 8.0 * _EP2 + 24.0 * T1 ** 2) * D ** 5 / 120.0
+    ) / np.cos(phi1)
+    return np.degrees(lat), np.degrees(lon)
+
+
+def px_to_utm(xs, ys):
+    """OpenCV piksel koordinati (piksel merkezi = tamsayi) -> harita CRS (UTM) metre."""
+    xs = np.asarray(xs, dtype=np.float64) + 0.5
+    ys = np.asarray(ys, dtype=np.float64) + 0.5
+    return Ta * xs + Tb * ys + Tc, Td * xs + Te * ys + Tf
+
+
+def utm_to_px(ux, uy):
+    ux = np.asarray(ux, dtype=np.float64)
+    uy = np.asarray(uy, dtype=np.float64)
+    det = Ta * Te - Tb * Td
+    px = (Te * (ux - Tc) - Tb * (uy - Tf)) / det - 0.5
+    py = (-Td * (ux - Tc) + Ta * (uy - Tf)) / det - 0.5
+    return px, py
+
+
+def utm_to_latlon(ux, uy):
+    if HAS_RASTERIO:
+        lon, lat = crs_transform(sat_crs, "EPSG:4326", list(np.ravel(ux)), list(np.ravel(uy)))
+        return np.array(lat), np.array(lon)
+    return _utm_to_ll_wgs84(ux, uy, zone=35)
+
+
+def latlon_to_utm(lat, lon):
+    if HAS_RASTERIO:
+        gx, gy = crs_transform("EPSG:4326", sat_crs, list(np.ravel(lon)), list(np.ravel(lat)))
+        return np.array(gx), np.array(gy)
+    return _ll_to_utm_wgs84(lat, lon, zone=35)
+
+
+def wrap_deg(a):
+    return (np.asarray(a) + 180.0) % 360.0 - 180.0
+
+
+def is_valid_homography(H):
+    """Homografi matrisinin fiziksel/geometrik gecerliligini kontrol eder."""
+    if H is None or not np.all(np.isfinite(H)):
+        return False
+    H_n = H / H[2, 2] if abs(H[2, 2]) > 1e-9 else H
+    det = np.linalg.det(H_n[:2, :2])
+    # IHA GSD (~0.133 m/px) -> Uydu GSD (~0.50 m/px) beklenen olcek ~0.265 -> det ~ 0.07 (yansima/ters donmeyi onler)
+    if det <= 0.005 or det > 0.50:
+        return False
+    # Nadir kamera icin perspektif carpikligi asiri olmamali
+    if np.hypot(H_n[2, 0], H_n[2, 1]) > 3e-3:
+        return False
+    return True
+
+
+def detect_grid_orb(img_gray, grid_r=ORB_GRID_R, grid_c=ORB_GRID_C, per_cell=ORB_PER_CELL):
+    """Buyuk uydu haritasinda ozniteliklerin dokulu bolgelere yigilmasini onleyen izgara tabanli ORB."""
+    det_cell = cv2.ORB_create(nfeatures=per_cell, scaleFactor=1.2, nlevels=8, fastThreshold=10)
+    h, w = img_gray.shape
+    kps_all, des_list = [], []
+    for r in range(grid_r):
+        for c in range(grid_c):
+            y0, y1 = r * h // grid_r, (r + 1) * h // grid_r
+            x0, x1 = c * w // grid_c, (c + 1) * w // grid_c
+            kp, des = det_cell.detectAndCompute(img_gray[y0:y1, x0:x1], None)
+            if kp and des is not None:
+                for k in kp:
+                    k.pt = (k.pt[0] + x0, k.pt[1] + y0)
+                kps_all.extend(kp)
+                des_list.append(des)
+    return kps_all, np.vstack(des_list)
+
+
+# =====================================================================
+# 2. Kareler + Ground Truth (UE5 / CesiumGeoreference)
+# =====================================================================
+frame_paths = sorted(
+    glob.glob(os.path.join(FRAMES_DIR, "*.png")) +
+    glob.glob(os.path.join(FRAMES_DIR, "*.jpg"))
+)
+if not frame_paths:
+    raise FileNotFoundError(f"Kare bulunamadi: {FRAMES_DIR}")
+if not os.path.exists(GT_CSV):
+    raise FileNotFoundError(f"Ground truth bulunamadi: {GT_CSV}")
+
+gt_df = pd.read_csv(GT_CSV).sort_values("frame").reset_index(drop=True)
+N = min(len(frame_paths), len(gt_df))
+if len(frame_paths) != len(gt_df):
+    print(f"UYARI: {len(frame_paths)} kare, {len(gt_df)} GT satiri var. Ilk {N} kare kullanilacak.")
+frame_paths = frame_paths[:N]
+gt_df = gt_df.iloc[:N]
+
+frames_gray = [cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2GRAY) for p in frame_paths]
+fh0, fw0 = frames_gray[0].shape
+
+gt_lat = gt_df["lat"].to_numpy()
+gt_lon = gt_df["lon"].to_numpy()
+gt_heading = gt_df["heading_deg"].to_numpy()
+gx, gy = latlon_to_utm(gt_lat, gt_lon)
+gt_utm = np.column_stack([gx, gy])
+gt_px = np.column_stack(utm_to_px(gx, gy))
+if (gt_px[:, 0].min() < 0 or gt_px[:, 1].min() < 0 or
+        gt_px[:, 0].max() >= sat_w or gt_px[:, 1].max() >= sat_h):
+    print("UYARI: GT rotasinin bir kismi uydu haritasi disinda kaliyor!")
+
+
+# =====================================================================
+# 3. Konumlandirma dongusu (Adim C + D + E)
+# =====================================================================
+def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
+    t_sat = time.perf_counter()
+    if method == "SIFT":
+        uav_scale = SIFT_UAV_SCALE
+        ratio_thresh = 0.75
+        det_sat = cv2.SIFT_create(nfeatures=10000)
+        det_uav = cv2.SIFT_create(nfeatures=1500)
+        kp_sat, des_sat = det_sat.detectAndCompute(sat_gray, None)
+        matcher_global = cv2.FlannBasedMatcher(dict(algorithm=1, trees=5), dict(checks=50))
+        matcher_roi = cv2.BFMatcher(cv2.NORM_L2, crossCheck=False)
+    else:
+        uav_scale = ORB_UAV_SCALE
+        ratio_thresh = 0.80
+        kp_sat, des_sat = detect_grid_orb(sat_clahe)
+        det_uav = cv2.ORB_create(nfeatures=1500, scaleFactor=1.2, nlevels=8, fastThreshold=10)
+        matcher_global = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
+        matcher_roi = matcher_global
+    sat_pts_all = np.float32([k.pt for k in kp_sat])
+    t_sat = time.perf_counter() - t_sat   # cevrimdisi on-isleme (FPS'e dahil degil)
+
+    # Olceklenmis kare maskeleri (Cesium / Google Maps filigranini maskele)
+    uav_h_s, uav_w_s = int(round(fh0 * uav_scale)), int(round(fw0 * uav_scale))
+    uav_mask_s = np.ones((uav_h_s, uav_w_s), dtype=np.uint8) * 255
+    uav_mask_s[int(LOGO_MASK_Y * uav_scale):, :] = 0
+
+    vo_h_s, vo_w_s = int(round(fh0 * VO_SCALE)), int(round(fw0 * VO_SCALE))
+    vo_mask_s = np.ones((vo_h_s, vo_w_s), dtype=np.uint8) * 255
+    vo_mask_s[int(LOGO_MASK_Y * VO_SCALE):, :] = 0
+    vo_logo_y = int(LOGO_MASK_Y * VO_SCALE)
+    S_vo_to_full = np.array([[1.0 / VO_SCALE, 0.0, 0.0], [0.0, 1.0 / VO_SCALE, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    S_full_to_vo = np.array([[VO_SCALE, 0.0, 0.0], [0.0, VO_SCALE, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+
+    # Gercek Kalman Fuzyonu: Durum x = [px_x, px_y]^T, Kontrol girdisi u = [du_x, du_y]^T (VO yer degistirmesi)
+    x_kf = np.zeros(2, dtype=np.float64)
+    P_kf = np.eye(2, dtype=np.float64) * 4.0
+    Q_kf = np.eye(2, dtype=np.float64) * 0.15
+    kf_init = False
+    consec_gates = 0
+    gated_count = 0
+    roi_hits = 0
+
+    out_px  = np.full((N, 2), np.nan)
+    dir_px  = np.full((N, 2), np.nan)
+    modes   = np.empty(N, dtype=object)
+    inliers_arr = np.zeros(N, dtype=int)
+    inlier_pts_all = [[] for _ in range(N)]
+
+    prev_vo_gray, last_px, last_H, last_dir = None, None, None, None
+    t0 = time.perf_counter()
+
+    for idx, frame_gray in enumerate(frames_gray):
+        fh, fw = frame_gray.shape
+        center = np.array([[[fw / 2.0, fh / 2.0]]], dtype=np.float32)
+        probe = np.array([[[fw / 2.0, fh / 2.0 - HEADING_PROBE_PX]]], dtype=np.float32)
+        is_blind = blind_range is not None and (blind_range[0] <= idx <= blind_range[1])
+
+        # --- ADIM C + E: Tam Cozunurluklu 4-DoF Zincirleme Gorsel Odometri (Ihtiyac Aninda / Lazy) ---
+        vo_gray = frame_gray if abs(VO_SCALE - 1.0) < 1e-6 else cv2.resize(frame_gray, (vo_w_s, vo_h_s), interpolation=cv2.INTER_AREA)
+
+        def compute_vo_step():
+            if prev_vo_gray is None or last_H is None:
+                return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
+            p0 = cv2.goodFeaturesToTrack(prev_vo_gray, maxCorners=350, qualityLevel=0.01, minDistance=20, mask=vo_mask_s)
+            if p0 is None or len(p0) < 8:
+                return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
+            p1, st, _ = cv2.calcOpticalFlowPyrLK(prev_vo_gray, vo_gray, p0, None, winSize=(21, 21), maxLevel=3)
+            pb, stb, _ = cv2.calcOpticalFlowPyrLK(vo_gray, prev_vo_gray, p1, None, winSize=(21, 21), maxLevel=3)
+            fb_err = np.linalg.norm(p0 - pb, axis=2).ravel()
+            good_tr = (st.ravel() == 1) & (stb.ravel() == 1) & (fb_err < 1.0) & (p1[:, :, 1].ravel() < vo_logo_y)
+            if np.sum(good_tr) < 6:
+                return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
+            vp, vc = p0[good_tr], p1[good_tr]
+            M_2x3, _ = cv2.estimateAffinePartial2D(vc, vp, method=cv2.RANSAC, ransacReprojThreshold=2.0)
+            if M_2x3 is None or not np.all(np.isfinite(M_2x3)):
+                return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
+            sc = np.hypot(M_2x3[0, 0], M_2x3[1, 0])
+            if not (0.90 <= sc <= 1.10):
+                return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
+            M_vo = np.vstack([M_2x3, [0.0, 0.0, 1.0]])
+            M_full = S_vo_to_full @ M_vo @ S_full_to_vo
+            prev_center = cv2.perspectiveTransform(center, last_H)[0][0]
+            new_H = last_H @ M_full
+            new_center = cv2.perspectiveTransform(center, new_H)[0][0]
+            new_probe = cv2.perspectiveTransform(probe, new_H)[0][0]
+            du = np.array([float(new_center[0] - prev_center[0]),
+                           float(new_center[1] - prev_center[1])], dtype=np.float64)
+            new_px = (last_px[0] + du[0], last_px[1] + du[1])
+            new_dir = (float(new_probe[0] - new_center[0]), float(new_probe[1] - new_center[1]))
+            return True, du, new_H, new_px, new_dir
+
+        vo_computed = False
+        vo_step_ok = False
+        du_vo = np.zeros(2, dtype=np.float64)
+        # Kalman aktifse (Predict adimi icin) veya kor bolgedeysek VO'yu simdi hesapla;
+        # aksi halde sadece uydu eslesmesi (MAP) basarisiz olursa hesapla (2-3x FPS kazanci)
+        if (use_kalman and kf_init) or is_blind:
+            vo_step_ok, du_vo, last_H, last_px, last_dir = compute_vo_step()
+            vo_computed = True
+
+        if use_kalman and kf_init and vo_step_ok:
+            x_kf = x_kf + du_vo
+            P_kf = P_kf + Q_kf
+
+        # --- ADIM E: Olcek Uyumlu + CLAHE + ROI Pencere Tabanli Uydu Eslesmesi + USAC_MAGSAC ---
+        sat_px, H_meas, dir_meas, inliers, inlier_pts = None, None, None, 0, []
+        if not is_blind:
+            if abs(uav_scale - VO_SCALE) < 1e-6:
+                uav_small = vo_gray
+            else:
+                uav_small = cv2.resize(frame_gray, (uav_w_s, uav_h_s), interpolation=cv2.INTER_AREA)
+            uav_in = uav_small if method == "SIFT" else clahe.apply(uav_small)
+            kp_uav, des_uav = det_uav.detectAndCompute(uav_in, uav_mask_s)
+
+            if des_uav is not None and len(kp_uav) >= 10:
+                uav_pts_full = np.float32([k.pt for k in kp_uav]) / uav_scale
+                pred_center = (x_kf if (use_kalman and kf_init) else last_px)
+
+                def try_match(sub_idx):
+                    if sub_idx is None:
+                        matches = matcher_global.knnMatch(des_uav, des_sat, k=2)
+                        map_idx = None
+                    else:
+                        if len(sub_idx) < MIN_INLIERS:
+                            return None, 0, []
+                        matches = matcher_roi.knnMatch(des_uav, des_sat[sub_idx], k=2)
+                        map_idx = sub_idx
+                    good = [m[0] for m in matches if len(m) == 2 and m[0].distance < ratio_thresh * m[1].distance]
+                    if len(good) < MIN_INLIERS:
+                        return None, 0, []
+                    q_idx = [m.queryIdx for m in good]
+                    t_idx = [m.trainIdx if map_idx is None else map_idx[m.trainIdx] for m in good]
+                    pu = uav_pts_full[q_idx].reshape(-1, 1, 2)
+                    ps = sat_pts_all[t_idx].reshape(-1, 1, 2)
+                    H, mask = cv2.findHomography(pu, ps, cv2.USAC_MAGSAC, 5.0)
+                    if not is_valid_homography(H) or mask is None:
+                        return None, 0, []
+                    inl = int(mask.sum())
+                    if inl < MIN_INLIERS:
+                        return None, 0, []
+                    # ORB'da dusuk inlier sayisinda (15..35) tek tarafli yigilmalarin (ornegin virajda agaclik kenar)
+                    # perspektif bukmesiyle merkezi ve heading'i saptirmasini onlemek icin inlier'lar uzerinde
+                    # 4-DoF benzerlik (olcek+donme+oteleme) rafinmani uygula
+                    if method == "ORB" and inl < 35:
+                        inl_m = mask.ravel().astype(bool)
+                        M4, _ = cv2.estimateAffinePartial2D(pu[inl_m], ps[inl_m], method=cv2.RANSAC, ransacReprojThreshold=4.0)
+                        if M4 is not None and np.all(np.isfinite(M4)):
+                            H4 = np.vstack([M4, [0.0, 0.0, 1.0]])
+                            if is_valid_homography(H4):
+                                H = H4
+                    inl_pts = [tuple(uav_pts_full[q_idx[i]]) for i in range(len(good)) if mask[i]]
+                    return H, inl, inl_pts
+
+                H, inl, inl_pts = None, 0, []
+                # 1) Tahmini konum varsa dinamik genisleyen ROI pencerelerinde (+-300 px -> +-600 px) ara
+                if pred_center is not None:
+                    cx, cy = float(pred_center[0]), float(pred_center[1])
+                    for rad in ROI_RADII_PX:
+                        roi_mask = (np.abs(sat_pts_all[:, 0] - cx) <= rad) & (np.abs(sat_pts_all[:, 1] - cy) <= rad)
+                        H, inl, inl_pts = try_match(np.where(roi_mask)[0])
+                        if H is not None:
+                            roi_hits += 1
+                            break
+                # 2) Ilk karede veya dinamik ROI basarisiz olursa tum haritada (global) ara
+                if H is None:
+                    H, inl, inl_pts = try_match(None)
+
+                if H is not None:
+                    m_pt = cv2.perspectiveTransform(center, H)[0][0]
+                    if 0 <= m_pt[0] < sat_w and 0 <= m_pt[1] < sat_h:
+                        sat_px = (float(m_pt[0]), float(m_pt[1]))
+                        H_meas = H.astype(np.float64)
+                        p_pt = cv2.perspectiveTransform(probe, H)[0][0]
+                        dir_meas = (float(p_pt[0] - m_pt[0]), float(p_pt[1] - m_pt[1]))
+                        inliers = inl
+                        inlier_pts = inl_pts
+
+        # --- ADIM D: Gercek Kalman Fuzyonu ve Mahalanobis Gating ---
+        if use_kalman:
+            if sat_px is not None:
+                z = np.array(sat_px, dtype=np.float64)
+                sigma_r = max(0.35, 3.0 / np.sqrt(max(inliers, MIN_INLIERS) / 15.0))
+                R_k = np.eye(2, dtype=np.float64) * (sigma_r ** 2)
+                if not kf_init:
+                    x_kf = z.copy()
+                    P_kf = R_k.copy()
+                    kf_init = True
+                    last_px, last_H, last_dir = sat_px, H_meas, dir_meas
+                    inlier_pts_all[idx] = inlier_pts
+                    mode = "MAP"
+                else:
+                    y_innov = z - x_kf
+                    S_cov = P_kf + R_k
+                    S_inv = np.linalg.inv(S_cov)
+                    d2 = float(y_innov.T @ S_inv @ y_innov)
+                    if d2 <= GATE_GAMMA or consec_gates >= MAX_CONSEC_GATES or inliers >= 35:
+                        K_gain = P_kf @ S_inv
+                        x_kf = x_kf + K_gain @ y_innov
+                        P_kf = (np.eye(2) - K_gain) @ P_kf
+                        consec_gates = 0
+                        dx_corr = x_kf[0] - sat_px[0]
+                        dy_corr = x_kf[1] - sat_px[1]
+                        T_corr = np.array([[1.0, 0.0, dx_corr], [0.0, 1.0, dy_corr], [0.0, 0.0, 1.0]], dtype=np.float64)
+                        last_H = T_corr @ H_meas
+                        last_px = (float(x_kf[0]), float(x_kf[1]))
+                        last_dir = dir_meas
+                        inlier_pts_all[idx] = inlier_pts
+                        mode = "MAP"
+                    else:
+                        consec_gates += 1
+                        gated_count += 1
+                        inliers = 0
+                        last_px = (float(x_kf[0]), float(x_kf[1]))
+                        mode = "VO"
+            elif kf_init:
+                last_px = (float(x_kf[0]), float(x_kf[1]))
+                mode = "VO"
+            else:
+                mode = "LOST"
+        else:
+            if sat_px is not None:
+                last_px, last_H, last_dir = sat_px, H_meas, dir_meas
+                inlier_pts_all[idx] = inlier_pts
+                mode = "MAP"
+            elif last_px is not None and last_H is not None:
+                if not vo_computed:
+                    vo_step_ok, du_vo, last_H, last_px, last_dir = compute_vo_step()
+                mode = "VO"
+            else:
+                mode = "LOST"
+        prev_vo_gray = vo_gray
+
+        if last_px is not None:
+            out_px[idx] = last_px
+            dir_px[idx] = last_dir
+        modes[idx] = mode
+        inliers_arr[idx] = inliers
+
+    loop_time = time.perf_counter() - t0
+
+    # --- Son-isleme (FPS disi): piksel -> UTM -> Enlem/Boylam, hata ve heading ---
+    ux, uy = px_to_utm(out_px[:, 0], out_px[:, 1])
+    valid = ~np.isnan(ux)
+    lat = np.full(N, np.nan); lon = np.full(N, np.nan); heading = np.full(N, np.nan)
+    if valid.any():
+        lat[valid], lon[valid] = utm_to_latlon(ux[valid], uy[valid])
+        px2, py2 = px_to_utm(out_px[valid, 0] + dir_px[valid, 0], out_px[valid, 1] + dir_px[valid, 1])
+        lat2, lon2 = utm_to_latlon(px2, py2)
+        de = np.radians(lon2 - lon[valid]) * np.cos(np.radians(lat[valid]))
+        dn = np.radians(lat2 - lat[valid])
+        heading[valid] = np.degrees(np.arctan2(de, dn)) % 360.0
+    err_m = np.hypot(ux - gt_utm[:, 0], uy - gt_utm[:, 1])
+    head_err = wrap_deg(heading - gt_heading)
+
+    return dict(method=method, kalman=use_kalman, blind=blind_range,
+                px=out_px, lat=lat, lon=lon, heading=heading,
+                err=err_m, head_err=head_err, modes=modes, inliers=inliers_arr,
+                inlier_pts=inlier_pts_all, fps=N / loop_time, t_sat=t_sat,
+                n_sat_kp=len(kp_sat), gated=gated_count, roi_hits=roi_hits)
+
+
+# =====================================================================
+# 4. Metrikler
+# =====================================================================
+def _err_stats(e):
+    e = e[~np.isnan(e)]
+    if len(e) == 0:
+        return np.nan, np.nan, np.nan
+    return round(float(np.mean(e)), 2), round(float(np.sqrt(np.mean(e ** 2))), 2), round(float(np.max(e)), 2)
+
+
+def summarize(name, r, subset=None, subset_name="Tum kareler"):
+    sel = np.ones(N, bool) if subset is None else subset
+    m = r["modes"][sel]
+    err, herr, inl = r["err"][sel], r["head_err"][sel], r["inliers"][sel]
+    is_map, is_vo = (m == "MAP"), (m == "VO")
+    mae, rmse, mx = _err_stats(err)
+    mae_map = _err_stats(err[is_map])[0]
+    mae_vo = _err_stats(err[is_vo])[0]
+    n = int(sel.sum())
+    return {
+        "Kume": subset_name, "Yontem": name, "Kare": n,
+        "FPS": round(r["fps"], 2),
+        "MAP (%)": round(100.0 * is_map.sum() / n, 1),
+        "VO (%)": round(100.0 * is_vo.sum() / n, 1),
+        "LOST (%)": round(100.0 * (m == "LOST").sum() / n, 1),
+        "Ort. Inlier (MAP)": round(float(inl[is_map].mean()), 1) if is_map.any() else np.nan,
+        "MAE (m)": mae, "RMSE (m)": rmse, "Maks. Hata (m)": mx,
+        "MAE-MAP (m)": mae_map, "MAE-VO (m)": mae_vo,
+        "Heading MAE (deg)": round(float(np.nanmean(np.abs(herr)) if np.isfinite(herr).any() else np.nan), 2),
+    }
+
+
+def _find_contiguous_spans(mask_bool):
+    spans = []
+    in_span = False
+    s0 = 0
+    for i, val in enumerate(mask_bool):
+        if val and not in_span:
+            in_span = True
+            s0 = i
+        elif not val and in_span:
+            in_span = False
+            spans.append((s0, i - 1))
+    if in_span:
+        spans.append((s0, len(mask_bool) - 1))
+    return spans
+
+
+print(f"[{SCENARIO_TITLE}] Toplam {N} kare uzerinde Adim E (ROI + Olcek Uyumu + CLAHE + Grid-ORB + USAC_MAGSAC) testleri calistiriliyor...")
+if BLIND_RANGE is not None:
+    print(f"Not: Yapay uydu korlugu aktif -> Kare {BLIND_RANGE[0]}..{BLIND_RANGE[1]}")
+else:
+    print("Not: Yapay uydu korlugu KAPALI -> Dogal su/agaclik/tarim gecisleri test ediliyor.")
+
+sift = run_pipeline("SIFT")
+orb = run_pipeline("ORB")
+vokf = run_pipeline("SIFT", blind_range=BLIND_RANGE, use_kalman=True)
+VOKF_NAME = "SIFT + VO + KF"
+
+rows = [summarize("SIFT", sift), summarize("ORB", orb), summarize(VOKF_NAME, vokf)]
+common = (sift["modes"] == "MAP") & (orb["modes"] == "MAP")
+cname = f"Ortak MAP kareleri (n={int(common.sum())})"
+rows += [summarize("SIFT", sift, common, cname), summarize("ORB", orb, common, cname)]
+
+if BLIND_RANGE is not None:
+    blind_m = np.zeros(N, bool)
+    blind_m[BLIND_RANGE[0]:BLIND_RANGE[1] + 1] = True
+    rows += [summarize(VOKF_NAME, vokf, blind_m, f"Kor bolge {BLIND_RANGE[0]}-{BLIND_RANGE[1]}")]
+else:
+    nat_vo_m = (vokf["modes"] == "VO")
+    if nat_vo_m.any():
+        vo_spans = _find_contiguous_spans(nat_vo_m)
+        span_str = ", ".join(f"{a}-{b}" if a != b else f"{a}" for a, b in vo_spans[:4])
+        if len(vo_spans) > 4:
+            span_str += ", ..."
+        rows += [summarize(VOKF_NAME, vokf, nat_vo_m, f"Dogal VO kopruleme ({int(nat_vo_m.sum())} kare: {span_str})")]
+
+summary = pd.DataFrame(rows)
+
+pd.set_option("display.width", 250)
+print(f"\n=== FINAL PERFORMANS OZETI ({SCENARIO_KEY.upper()}) ===")
+print(summary.to_string(index=False))
+print(f"\nUydu on-isleme (FPS disi): SIFT {sift['t_sat']:.2f} s ({sift['n_sat_kp']} kp, ROI hit: {sift['roi_hits']}) | "
+      f"Grid-ORB {orb['t_sat']:.2f} s ({orb['n_sat_kp']} kp, ROI hit: {orb['roi_hits']}) | "
+      f"SIFT+VO+KF ROI hit: {vokf['roi_hits']}, Gated: {vokf['gated']}")
+summary.to_csv(OUT_SUMMARY, index=False)
+
+per_frame = {"frame": np.arange(N), "gt_lat": gt_lat, "gt_lon": gt_lon, "gt_heading_deg": gt_heading}
+for tag, r in (("sift", sift), ("orb", orb), ("sift_vo_kf", vokf)):
+    per_frame.update({
+        f"{tag}_mode": r["modes"], f"{tag}_inliers": r["inliers"],
+        f"{tag}_lat": r["lat"], f"{tag}_lon": r["lon"], f"{tag}_err_m": r["err"],
+        f"{tag}_heading_deg": r["heading"], f"{tag}_heading_err_deg": r["head_err"],
+    })
+pd.DataFrame(per_frame).to_csv(OUT_CSV, index=False, float_format="%.7f")
+
+# --- Senaryolar Arasi (Kentsel/Kampus vs Kiyi+Tarim) Birlesik Karsilastirma Tablosu ---
+comp_entries = [
+    ("Kentsel (Sakarya Kampusu - Yapay Korluk 200-270)",
+     os.path.join(BASE_DIR, "step_e_kampus_results", "final_summary.csv")
+     if os.path.exists(os.path.join(BASE_DIR, "step_e_kampus_results", "final_summary.csv"))
+     else os.path.join(BASE_DIR, "final_summary.csv")),
+    ("Kiyi + Sig Su + Tarim/Agaclik (CoastalAgri - Dogal Gecis)",
+     os.path.join(BASE_DIR, "datasets", "coastal_agri", "final_summary.csv")),
+]
+comp_dfs = []
+for sc_label, sum_path in comp_entries:
+    if os.path.exists(sum_path):
+        df_s = pd.read_csv(sum_path)
+        df_s.insert(0, "Senaryo", sc_label)
+        comp_dfs.append(df_s)
+if len(comp_dfs) >= 2:
+    comp_all = pd.concat(comp_dfs, ignore_index=True)
+    comp_all.to_csv(OUT_COMPARE, index=False)
+    print("\n=== SENARYOLAR ARASI BIRLESIK KARSILASTIRMA TABLOSU (KENTSEL vs KIYI + TARIM) ===")
+    print(comp_all.to_string(index=False))
+
+
+# =====================================================================
+# 5. Grafik
+# =====================================================================
+fig = plt.figure(figsize=(18, 9))
+gs = fig.add_gridspec(2, 2, width_ratios=[1.1, 1])
+ax1 = fig.add_subplot(gs[:, 0]); ax2 = fig.add_subplot(gs[0, 1]); ax3 = fig.add_subplot(gs[1, 1], sharex=ax2)
+
+ax1.imshow(sat_rgb)
+vo_arr = vokf["px"]
+map_m, vo_m = vokf["modes"] == "MAP", vokf["modes"] == "VO"
+ax1.plot(gt_px[:, 0], gt_px[:, 1], color="white", linewidth=2.5, linestyle="--", label="Gercek Rota (UE5 GT)")
+ax1.scatter(vo_arr[map_m, 0], vo_arr[map_m, 1], c="lime", s=8, label="SIFT Uydu Eslesmesi (ROI)")
+vo_label = (f"4-DoF VO Kopruleme ({BLIND_RANGE[0]}-{BLIND_RANGE[1]})"
+            if BLIND_RANGE is not None
+            else f"4-DoF VO + KF Dogal Kopruleme ({int(vo_m.sum())} kare)")
+ax1.scatter(vo_arr[vo_m, 0], vo_arr[vo_m, 1], c="cyan", s=14, label=vo_label)
+pad = 150
+ax1.set_xlim(max(0, np.nanmin(gt_px[:, 0]) - pad), min(sat_w, np.nanmax(gt_px[:, 0]) + pad))
+ax1.set_ylim(min(sat_h, np.nanmax(gt_px[:, 1]) + pad), max(0, np.nanmin(gt_px[:, 1]) - pad))
+ax1.set_title(f"{SCENARIO_TITLE} ({N} Kare)")
+ax1.legend(loc="upper right"); ax1.axis("off")
+
+fidx = np.arange(N)
+s_sum, o_sum, v_sum = rows[0], rows[1], rows[2]
+for ax in (ax2, ax3):
+    if BLIND_RANGE is not None:
+        ax.axvspan(BLIND_RANGE[0], BLIND_RANGE[1], color="cyan", alpha=0.15, label="Yapay Uydu Korlugu (VO Testi)")
+    else:
+        vo_spans = _find_contiguous_spans(vo_m)
+        for i_sp, (s0, s1) in enumerate(vo_spans):
+            lbl = "Dogal VO Kopruleme (Su/Agaclik)" if i_sp == 0 else None
+            ax.axvspan(max(0, s0 - 0.5), min(N - 1, s1 + 0.5), color="cyan", alpha=0.22, label=lbl)
+    ax.grid(True, alpha=0.3)
+ax2.plot(fidx, sift["err"], color="green", linewidth=1.6, label=f"SIFT ({s_sum['FPS']} FPS | RMSE: {s_sum['RMSE (m)']} m)")
+ax2.plot(fidx, orb["err"], color="orange", linewidth=1.2, alpha=0.85, label=f"Grid-ORB ({o_sum['FPS']} FPS | RMSE: {o_sum['RMSE (m)']} m)")
+ax2.plot(fidx, vokf["err"], color="blue", linestyle="--", linewidth=1.5, label=f"{VOKF_NAME} ({v_sum['FPS']} FPS | RMSE: {v_sum['RMSE (m)']} m)")
+ax2.set_ylabel("Konum Hatasi (m)"); ax2.set_title("Kare Bazli Konum Hatasi (UE5 GT'ye gore)"); ax2.legend(fontsize=8)
+ax3.plot(fidx, np.abs(sift["head_err"]), color="green", linewidth=1.4, label=f"SIFT ({s_sum['Heading MAE (deg)']} deg)")
+ax3.plot(fidx, np.abs(orb["head_err"]), color="orange", linewidth=1.1, alpha=0.85, label=f"Grid-ORB ({o_sum['Heading MAE (deg)']} deg)")
+ax3.plot(fidx, np.abs(vokf["head_err"]), color="blue", linestyle="--", linewidth=1.4, label=f"{VOKF_NAME} ({v_sum['Heading MAE (deg)']} deg)")
+ax3.set_xlabel("Kare Numarasi"); ax3.set_ylabel("|Heading Hatasi| (deg)"); ax3.set_title("Yonelim (Heading) Hatasi"); ax3.legend(fontsize=8)
+plt.tight_layout()
+plt.savefig(OUT_IMG, dpi=200)
+plt.close(fig)
+
+
+# =====================================================================
+# 6. Demo videosu (ayri gecis -> FPS olcumunu etkilemez)
+# =====================================================================
+PW, PH = 800, 600
+writer = cv2.VideoWriter(OUT_VIDEO, cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, (PW * 2, PH))
+sx, sy = PW / sat_w, PH / sat_h
+r_base = cv2.resize(sat_bgr, (PW, PH))
+gt_pts = np.int32(np.column_stack([gt_px[:, 0] * sx, gt_px[:, 1] * sy])).reshape(-1, 1, 2)
+cv2.polylines(r_base, [gt_pts], False, (255, 255, 255), 2)
+trail_canvas = r_base.copy()   # iz artimli cizilir (O(n))
+prev_pt = None
+for idx in range(N):
+    mode = vokf["modes"][idx]
+    err = vokf["err"][idx]; lat = vokf["lat"][idx]; lon = vokf["lon"][idx]
+    herr = vokf["head_err"][idx]
+    l_vis = cv2.imread(frame_paths[idx])
+    for pt in vokf["inlier_pts"][idx]:
+        cv2.circle(l_vis, (int(pt[0]), int(pt[1])), 5, (0, 255, 0), 2)
+    l_pan = cv2.resize(l_vis, (PW, PH))
+    cv2.rectangle(l_pan, (0, 0), (PW, 120), (20, 20, 20), -1)
+    col = (0, 255, 0) if mode == "MAP" else (255, 255, 0)
+    cv2.putText(l_pan, f"FRAME: {idx:03d}/{N-1} | MODE: {mode} | Inliers: {vokf['inliers'][idx]}", (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.68, col, 2)
+    if np.isfinite(lat):
+        cv2.putText(l_pan, f"Tahmin: {lat:.6f}, {lon:.6f} | Err: {err:.2f} m | dPsi: {herr:+.1f} deg", (15, 65), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 2)
+    cv2.putText(l_pan, f"Gercek: {gt_lat[idx]:.6f}, {gt_lon[idx]:.6f} | Heading: {gt_heading[idx]:.1f} deg", (15, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (200, 200, 200), 2)
+
+    if not np.isnan(vokf["px"][idx, 0]):
+        p_pt = (int(vokf["px"][idx, 0] * sx), int(vokf["px"][idx, 1] * sy))
+        if prev_pt is not None:
+            c = (0, 255, 0) if mode == "MAP" else (255, 255, 0)
+            cv2.line(trail_canvas, prev_pt, p_pt, c, 3)
+        prev_pt = p_pt
+    r_pan = trail_canvas.copy()
+    if prev_pt is not None:
+        cv2.circle(r_pan, prev_pt, 7, (0, 0, 255), -1)
+    cv2.rectangle(r_pan, (0, 0), (PW, 40), (20, 20, 20), -1)
+    cv2.putText(r_pan, "Beyaz: Gercek | Yesil: Uydu | Mavi: VO | Kirmizi: IHA", (15, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 2)
+    writer.write(np.hstack([l_pan, r_pan]))
+writer.release()
+
+print(f"\nTamamlandi!\n- Grafik : {OUT_IMG}\n- Video  : {OUT_VIDEO}\n- Kare CSV: {OUT_CSV}\n- Ozet   : {OUT_SUMMARY}")

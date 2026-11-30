@@ -1,0 +1,11 @@
+ kare harita  iyi_eslesme  inlier  merkez_hatasi_m
+    0 Google          208     192             0.38
+    0   Esri           15       8            85.21
+  100 Google          210     205             0.29
+  100   Esri            6       0              NaN
+  300 Google          167     160             0.31
+  300   Esri            6       0              NaN
+  450 Google          192     170             0.42
+  450   Esri           10       5            26.84
+  550 Google          144     141             0.28
+  550   Esri            6       0              NaN

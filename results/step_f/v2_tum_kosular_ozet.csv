@@ -1,0 +1,23 @@
+Kosu,Senaryo,Harita,ROI,Kapi,Kume,Yontem,Kare,FPS,MAP (%),VO (%),LOST (%),Ort. Inlier (MAP),MAE (m),RMSE (m),Maks. Hata (m),MAE-MAP (m),MAE-VO (m),Heading MAE (deg)
+k_sift,Kampus,Google,on,v2,Tum kareler,SIFT (+VO yedek),599,7.64,98.5,1.5,0.0,60.3,0.32,0.35,1.0,0.32,0.41,0.31
+smoke,Kampus,Google,on,v2,Tum kareler,ORB (+VO yedek),599,16.82,89.5,10.5,0.0,58.9,0.65,0.72,1.71,0.63,0.89,0.46
+k_siftkf_legacy,Kampus,Google,on,legacy,Tum kareler,SIFT + VO + KF,599,7.17,86.6,13.4,0.0,61.9,0.33,0.37,1.03,0.31,0.48,0.44
+k_siftkf_legacy,Kampus,Google,on,legacy,Kor bolge 200-270,SIFT + VO + KF,71,7.17,0.0,100.0,0.0,,0.49,0.57,1.03,,0.49,1.47
+k_siftkf_v2,Kampus,Google,on,v2,Tum kareler,SIFT + VO + KF,599,7.09,86.6,13.4,0.0,61.9,0.33,0.37,1.03,0.31,0.48,0.44
+k_siftkf_v2,Kampus,Google,on,v2,Kor bolge 200-270,SIFT + VO + KF,71,7.09,0.0,100.0,0.0,,0.49,0.57,1.03,,0.49,1.47
+k_orbkf_v2,Kampus,Google,on,v2,Tum kareler,ORB + VO + KF,599,14.94,78.5,21.5,0.0,60.8,0.64,0.7,1.15,0.6,0.81,0.48
+k_orbkf_v2,Kampus,Google,on,v2,Kor bolge 200-270,ORB + VO + KF,71,14.94,0.0,100.0,0.0,,0.91,0.92,1.15,,0.91,0.98
+k_sift_roioff,Kampus,Google,off,v2,Tum kareler,SIFT (+VO yedek),599,5.48,93.2,6.8,0.0,49.8,0.33,0.37,1.13,0.31,0.61,0.31
+k_orb_roioff,Kampus,Google,off,v2,Tum kareler,ORB (+VO yedek),599,4.76,81.1,18.9,0.0,47.4,0.6,0.68,2.48,0.63,0.47,0.41
+c_sift,Sapanca,Google,on,v2,Tum kareler,SIFT (+VO yedek),448,5.8,32.4,67.6,0.0,55.6,20.89,29.82,54.79,0.33,30.73,1.92
+c_orb,Sapanca,Google,on,v2,Tum kareler,ORB (+VO yedek),448,10.39,64.5,35.5,0.0,65.6,1.31,1.91,6.97,0.86,2.13,0.41
+c_siftkf_legacy,Sapanca,Google,on,legacy,Tum kareler,SIFT + VO + KF,448,4.92,31.7,68.3,0.0,56.4,20.02,28.82,53.17,0.34,29.15,1.93
+c_siftkf_legacy,Sapanca,Google,on,legacy,Dogal VO kopruleme (306 kare: 123-428),SIFT + VO + KF,306,4.92,0.0,100.0,0.0,,29.15,34.87,53.17,,29.15,2.71
+c_siftkf_v2,Sapanca,Google,on,v2,Tum kareler,SIFT + VO + KF,448,5.15,31.7,68.3,0.0,56.4,20.02,28.82,53.17,0.34,29.15,1.93
+c_siftkf_v2,Sapanca,Google,on,v2,Dogal VO kopruleme (306 kare: 123-428),SIFT + VO + KF,306,5.15,0.0,100.0,0.0,,29.15,34.87,53.17,,29.15,2.71
+c_orbkf_legacy,Sapanca,Google,on,legacy,Tum kareler,ORB + VO + KF,448,8.94,65.2,34.8,0.0,65.2,1.67,2.9,12.17,0.84,3.22,0.37
+c_orbkf_legacy,Sapanca,Google,on,legacy,"Dogal VO kopruleme (156 kare: 102-130, 134, 136, 172, ...)",ORB + VO + KF,156,8.94,0.0,100.0,0.0,,3.22,4.74,12.17,,3.22,0.32
+c_orbkf_v2,Sapanca,Google,on,v2,Tum kareler,ORB + VO + KF,448,8.36,64.3,35.7,0.0,65.1,1.67,2.96,12.32,0.82,3.2,0.35
+c_orbkf_v2,Sapanca,Google,on,v2,"Dogal VO kopruleme (160 kare: 102-130, 134, 136, 172, ...)",ORB + VO + KF,160,8.36,0.0,100.0,0.0,,3.2,4.78,12.32,,3.2,0.34
+e_sift,Kampus,Esri (farkli kaynak),on,v2,Tum kareler,SIFT (+VO yedek),599,4.24,0.0,0.0,100.0,,,,,,,
+e_orb,Kampus,Esri (farkli kaynak),on,v2,Tum kareler,ORB (+VO yedek),599,4.6,0.0,0.0,100.0,,,,,,,

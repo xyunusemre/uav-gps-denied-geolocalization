@@ -1,0 +1,2 @@
+Kume,Yontem,Kare,FPS,MAP (%),VO (%),LOST (%),Ort. Inlier (MAP),MAE (m),RMSE (m),Maks. Hata (m),MAE-MAP (m),MAE-VO (m),Heading MAE (deg)
+Tum kareler,SIFT (+VO yedek),448,5.8,32.4,67.6,0.0,55.6,20.89,29.82,54.79,0.33,30.73,1.92

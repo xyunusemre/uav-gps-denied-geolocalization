@@ -1,0 +1,34 @@
+# ---- Imagery and maps (not redistributed, see data/README.md) ----
+datasets/*/frames/
+datasets/esri_campus/
+frames/
+*.tif
+*.tif.aux.xml
+*.tiff
+maps_alt/
+*.mp4
+*.avi
+
+# ---- Run outputs (curated copies are in results/) ----
+step_*_results/
+step_*_kampus_*/
+step_f_esri/
+old_results/
+/final_benchmark.png
+/final_metrics.csv
+/final_summary.csv
+/scenario_comparison_summary.csv
+
+# ---- Python / editors / OS ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+.spyproject/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
