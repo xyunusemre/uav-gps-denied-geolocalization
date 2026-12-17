@@ -6,6 +6,7 @@ frames/
 *.tif.aux.xml
 *.tiff
 maps_alt/
+e9_test/
 *.mp4
 *.avi
 

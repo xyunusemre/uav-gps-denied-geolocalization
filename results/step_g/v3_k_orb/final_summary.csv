@@ -1,0 +1,2 @@
+Kume,Yontem,Kare,FPS,MAP (%),VO (%),LOST (%),Ort. Inlier (MAP),MAE (m),RMSE (m),Maks. Hata (m),MAE-MAP (m),MAE-VO (m),Heading MAE (deg),Arama,Eslestirme/kare,Aday nokta/kare,Yeniden konumlama
+Tum kareler,ORB (+VO yedek),599,24.76,89.5,10.5,0.0,58.9,0.65,0.72,1.71,0.63,0.89,0.46,roi,1.26,5397,0

@@ -27,10 +27,29 @@ parser.add_argument("--map", type=str, default="",
                     help="Referans GeoTIFF (bos: veri seti klasorundeki ilk .tif). Farkli kaynakli harita testi icin.")
 parser.add_argument("--out", type=str, default="",
                     help="Cikti klasoru (bos: step_f_<senaryo>_results). Orijinal sonuclarin uzerine yazilmaz.")
-parser.add_argument("--alt", type=float, default=250.0,
-                    help="Ucus irtifasi (m) - barometre/altimetre on bilgisi; GT dosyasindan OKUNMAZ")
-parser.add_argument("--hfov", type=float, default=37.497,
-                    help="Kameranin yatay gorus acisi (derece)")
+parser.add_argument("--alt", type=float, default=None,
+                    help="Ucus irtifasi (m) - barometre/altimetre on bilgisi; GT dosyasindan OKUNMAZ "
+                         "(bos: meta.json 'alt_m', yoksa 250)")
+parser.add_argument("--hfov", type=float, default=None,
+                    help="Kameranin yatay gorus acisi (derece) (bos: meta.json 'hfov_deg', yoksa 37.497)")
+parser.add_argument("--alt-source", type=str, default="const", choices=["const", "sensors"],
+                    help="const: tek irtifa (--alt) | sensors: kare basina barometrik irtifa (sensors.csv, GT degil)")
+parser.add_argument("--mask-bottom", type=int, default=None,
+                    help="Bu satirdan asagisi maskelenir (filigran bandi). -1: maske yok. "
+                         "(bos: meta.json 'mask_bottom_y', yoksa 650)")
+parser.add_argument("--sift-scale", type=str, default="1.0",
+                    help="SIFT icin kare olcegi: sayi (v2: 1.0) veya 'auto' (irtifa/HFOV'dan, ORB kuraliyla)")
+parser.add_argument("--search", type=str, default="roi", choices=["roi", "tiles"],
+                    help="roi: v2 sabit pencereler (+-300/+-600 px) + tum harita | "
+                         "tiles: belirsizlige gore pencere -> komsu karolar -> karo oylamasiyla yeniden konumlama")
+parser.add_argument("--tile-m", type=float, default=256.0, help="Karo kenari (m); adim yarisi (%%50 ortusme)")
+parser.add_argument("--vmax", type=float, default=5.0,
+                    help="IHA'nin kare basina azami yer degistirmesi (m/kare) - arama yaricapi icin")
+parser.add_argument("--reloc-after", type=int, default=5,
+                    help="tiles: bu kadar kare ust uste eslesme yoksa dogrudan yeniden konumlama")
+parser.add_argument("--topk", type=int, default=5, help="tiles: yeniden konumlamada denenecek karo sayisi")
+parser.add_argument("--kidnap", type=int, default=0,
+                    help="E10: her N karede konum bilgisi silinir (0: kapali); yeniden kilitlenme suresi olculur")
 parser.add_argument("--roi", type=str, default="on", choices=["on", "off"],
                     help="Onceki konuma gore dinamik ROI aramasi (off: her karede tum harita)")
 parser.add_argument("--gate", type=str, default="v2", choices=["v2", "legacy"],
@@ -61,6 +80,23 @@ else:
         SCENARIO_TITLE = f"Senaryo: {SCENARIO_KEY}"
 
 # --- AYARLAR ---
+# Veri setine ozel ayarlar (istege bagli): <dataset>/meta.json -> "pipeline": {...}
+# Ornek (gercek DJI verisi): {"pipeline": {"hfov_deg": 71.5, "alt_m": 70, "mask_bottom_y": null}}
+META = {}
+_meta_path = os.path.join(DATASET_DIR, "meta.json")
+if os.path.exists(_meta_path):
+    import json
+    with open(_meta_path, encoding="utf-8") as _fh:
+        META = json.load(_fh).get("pipeline", {}) or {}
+if args.alt is None:
+    args.alt = float(META.get("alt_m") or 250.0)
+if args.hfov is None:
+    args.hfov = float(META.get("hfov_deg") or 37.497)
+if args.mask_bottom is None:
+    args.mask_bottom = META["mask_bottom_y"] if "mask_bottom_y" in META else 650
+if args.mask_bottom is not None and args.mask_bottom < 0:
+    args.mask_bottom = None
+
 tif_files = sorted(glob.glob(os.path.join(DATASET_DIR, "*.tif")))
 if not tif_files:
     raise FileNotFoundError(f"GeoTIFF (.tif) bulunamadi: {DATASET_DIR} (veri kurulumu icin data/README.md)")
@@ -90,7 +126,7 @@ else:
 
 VIDEO_FPS    = 30.0
 HEADING_PROBE_PX = 200.0           # Heading kestirimi icin kare merkezinden yukari dogru prob mesafesi
-LOGO_MASK_Y  = 650                 # y >= 650 (Cesium/Google Maps filigran bandi) maskelenir
+LOGO_MASK_Y  = args.mask_bottom    # y >= 650 (Cesium/Google Maps filigran bandi) maskelenir; None: maske yok
 GATE_GAMMA   = 25.0                # Mahalanobis gating esigi (d^2 <= 25 -> ~5-sigma)
 MAX_CONSEC_GATES = 3               # legacy: ust uste 3 red -> 4. olcum kosulsuz kabul
 # v2 yeniden kilitlenme (re-lock): kapidan gecemeyen olcumler ancak birbirleriyle TUTARLIYSA kabul edilir.
@@ -240,14 +276,16 @@ def wrap_deg(a):
     return (np.asarray(a) + 180.0) % 360.0 - 180.0
 
 
-def is_valid_homography(H):
+def is_valid_homography(H, det_lo=None, det_hi=None):
     """Homografi matrisinin fiziksel/geometrik gecerliligini kontrol eder."""
     if H is None or not np.all(np.isfinite(H)):
         return False
+    det_lo = DET_LO if det_lo is None else det_lo
+    det_hi = DET_HI if det_hi is None else det_hi
     H_n = H / H[2, 2] if abs(H[2, 2]) > 1e-9 else H
     det = np.linalg.det(H_n[:2, :2])
     # IHA GSD (~0.133 m/px) -> Uydu GSD (~0.50 m/px) beklenen olcek ~0.265 -> det ~ 0.07 (yansima/ters donmeyi onler)
-    if det <= DET_LO or det > DET_HI:
+    if det <= det_lo or det > det_hi:
         return False
     # Nadir kamera icin perspektif carpikligi asiri olmamali
     if np.hypot(H_n[2, 0], H_n[2, 1]) > 3e-3:
@@ -308,6 +346,69 @@ print(f"[v2] Harita GSD {MAP_GSD:.3f} m/px | IHA GSD {UAV_GSD:.3f} m/px (irtifa 
       f"beklenen olcek {S_EXPECT:.3f} | det sinirlari ({DET_LO:.4f}, {DET_HI:.3f}) | ORB olcegi {ORB_UAV_SCALE:.2f} | "
       f"ROI {args.roi} | kapi {args.gate} | harita: {os.path.basename(GEOTIFF_PATH)}")
 
+
+# --- v3: kare basina olcek on bilgisi (barometrik irtifa; GT degil) ---
+def _scale_prior(alt_m):
+    uav_gsd = 2.0 * alt_m * np.tan(np.radians(args.hfov) / 2.0) / fw0
+    det_e = (uav_gsd / MAP_GSD) ** 2
+    orb_sc = round(min(1.0, uav_gsd * ORB_TARGET_RATIO / MAP_GSD), 2)
+    return det_e * DET_LO_FACTOR, det_e * DET_HI_FACTOR, orb_sc
+
+
+if args.alt_source == "sensors":
+    _sens_path = os.path.join(DATASET_DIR, META.get("sensors", "sensors.csv"))
+    if not os.path.exists(_sens_path):
+        raise FileNotFoundError(f"--alt-source sensors icin {_sens_path} gerekli (tools/dji_to_dataset.py yazar)")
+    _sens = pd.read_csv(_sens_path).sort_values("frame").reset_index(drop=True)
+    ALT_F = _sens["baro_alt_m"].to_numpy(dtype=np.float64)[:N]
+    if len(ALT_F) < N:
+        raise ValueError(f"sensors.csv {len(ALT_F)} satir, {N} kare var")
+else:
+    ALT_F = np.full(N, float(args.alt))
+_pri = [_scale_prior(a) for a in ALT_F]
+DET_LO_F = np.array([p[0] for p in _pri]); DET_HI_F = np.array([p[1] for p in _pri])
+ORB_SCALE_F = np.array([p[2] for p in _pri])
+if args.sift_scale.strip().lower() == "auto":
+    SIFT_SCALE_F = ORB_SCALE_F.copy()
+else:
+    SIFT_SCALE_F = np.full(N, float(args.sift_scale))
+if args.alt_source == "sensors":
+    print(f"[v3] Kare basina irtifa: {ALT_F.min():.1f}-{ALT_F.max():.1f} m | ORB olcegi {ORB_SCALE_F.min():.2f}-{ORB_SCALE_F.max():.2f}")
+
+# --- v3: karo indeksi parametreleri (harita pikseli) ---
+TILE_PX = int(round(args.tile_m / MAP_GSD))
+TILE_STRIDE_PX = max(1, TILE_PX // 2)
+VMAX_PX = args.vmax / MAP_GSD
+SIGMA0_PX = 5.0                                   # KF yokken taban belirsizlik (px)
+HALF_DIAG_F = 0.5 * np.hypot(fw0, fh0) * (2.0 * ALT_F * np.tan(np.radians(args.hfov) / 2.0) / fw0) / MAP_GSD
+
+
+def build_tiles(pts, w, h, tile_px, stride_px):
+    """Haritayi %50 ortusen karolara boler; her karo kendi oznitelik indekslerini tutar."""
+    def starts(size):
+        s = list(range(0, max(1, size - tile_px) + 1, stride_px))
+        if s[-1] + tile_px < size:
+            s.append(max(0, size - tile_px))
+        return s
+    xs, ys = starts(w), starts(h)
+    tiles = []
+    for iy, y0 in enumerate(ys):
+        for ix, x0 in enumerate(xs):
+            inside = ((pts[:, 0] >= x0) & (pts[:, 0] < x0 + tile_px) &
+                      (pts[:, 1] >= y0) & (pts[:, 1] < y0 + tile_px))
+            tiles.append(dict(ix=ix, iy=iy, x0=x0, y0=y0, cx=x0 + tile_px / 2.0, cy=y0 + tile_px / 2.0,
+                              idx=np.where(inside)[0]))
+    return tiles, len(xs), len(ys)
+
+
+def ring_indices(tiles, center_xy, ring):
+    """Merkeze en yakin karonun izgarada 'ring' uzakligindaki (Chebyshev) komsularinin oznitelik indeksleri."""
+    c = np.array([[t["cx"], t["cy"]] for t in tiles])
+    k = int(np.argmin(np.hypot(c[:, 0] - center_xy[0], c[:, 1] - center_xy[1])))
+    ix0, iy0 = tiles[k]["ix"], tiles[k]["iy"]
+    sel = [t["idx"] for t in tiles if max(abs(t["ix"] - ix0), abs(t["iy"] - iy0)) <= ring]
+    return np.unique(np.concatenate(sel)) if sel else np.array([], dtype=int)
+
 gt_lat = gt_df["lat"].to_numpy()
 gt_lon = gt_df["lon"].to_numpy()
 gt_heading = gt_df["heading_deg"].to_numpy()
@@ -340,17 +441,28 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         matcher_global = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
         matcher_roi = matcher_global
     sat_pts_all = np.float32([k.pt for k in kp_sat])
+    tiles = None
+    if args.search == "tiles":
+        tiles, n_tx, n_ty = build_tiles(sat_pts_all, sat_w, sat_h, TILE_PX, TILE_STRIDE_PX)
     t_sat = time.perf_counter() - t_sat   # cevrimdisi on-isleme (FPS'e dahil degil)
 
-    # Olceklenmis kare maskeleri (Cesium / Google Maps filigranini maskele)
-    uav_h_s, uav_w_s = int(round(fh0 * uav_scale)), int(round(fw0 * uav_scale))
-    uav_mask_s = np.ones((uav_h_s, uav_w_s), dtype=np.uint8) * 255
-    uav_mask_s[int(LOGO_MASK_Y * uav_scale):, :] = 0
+    # Olceklenmis kare maskeleri (Cesium / Google Maps filigranini maskele); olcek kare basina degisebilir
+    scale_f = SIFT_SCALE_F if method == "SIFT" else ORB_SCALE_F
+    _mask_cache = {}
+
+    def uav_mask_for(sc):
+        if sc not in _mask_cache:
+            hh, ww = int(round(fh0 * sc)), int(round(fw0 * sc))
+            m = np.ones((hh, ww), dtype=np.uint8) * 255
+            if LOGO_MASK_Y is not None:
+                m[int(LOGO_MASK_Y * sc):, :] = 0
+            _mask_cache[sc] = (hh, ww, m)
+        return _mask_cache[sc]
 
     vo_h_s, vo_w_s = int(round(fh0 * VO_SCALE)), int(round(fw0 * VO_SCALE))
     vo_mask_s = np.ones((vo_h_s, vo_w_s), dtype=np.uint8) * 255
-    vo_mask_s[int(LOGO_MASK_Y * VO_SCALE):, :] = 0
-    vo_logo_y = int(LOGO_MASK_Y * VO_SCALE)
+    vo_logo_y = int(LOGO_MASK_Y * VO_SCALE) if LOGO_MASK_Y is not None else vo_h_s
+    vo_mask_s[vo_logo_y:, :] = 0
     S_vo_to_full = np.array([[1.0 / VO_SCALE, 0.0, 0.0], [0.0, 1.0 / VO_SCALE, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
     S_full_to_vo = np.array([[VO_SCALE, 0.0, 0.0], [0.0, VO_SCALE, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
 
@@ -372,6 +484,10 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
     inlier_pts_all = [[] for _ in range(N)]
 
     prev_vo_gray, last_px, last_H, last_dir = None, None, None, None
+    # v3 sayaclari: eslestirme maliyeti, yeniden konumlama, kacirilma testi
+    n_match_calls, n_cand_kp, n_reloc, n_expand = 0, 0, 0, 0
+    fail_streak = 0                       # ust uste basarisiz harita eslesmesi (kor bolge sayilmaz)
+    kidnaps = []
     t0 = time.perf_counter()
 
     for idx, frame_gray in enumerate(frames_gray):
@@ -379,6 +495,14 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         center = np.array([[[fw / 2.0, fh / 2.0]]], dtype=np.float32)
         probe = np.array([[[fw / 2.0, fh / 2.0 - HEADING_PROBE_PX]]], dtype=np.float32)
         is_blind = blind_range is not None and (blind_range[0] <= idx <= blind_range[1])
+        if args.kidnap > 0 and idx > 0 and idx % args.kidnap == 0:
+            # E10: konum bilgisi silinir (IHA "kacirildi"); VO ve KF sifirdan baslar
+            prev_vo_gray, last_px, last_H, last_dir = None, None, None, None
+            kf_init, consec_gates, rej_offsets = False, 0, []
+            x_kf = np.zeros(2, dtype=np.float64); P_kf = np.eye(2, dtype=np.float64) * 4.0
+            fail_streak = 0
+            kidnaps.append(idx)
+        det_lo_i, det_hi_i, sc_i = DET_LO_F[idx], DET_HI_F[idx], float(scale_f[idx])
 
         # --- ADIM C + E: Tam Cozunurluklu 4-DoF Zincirleme Gorsel Odometri (Ihtiyac Aninda / Lazy) ---
         vo_gray = frame_gray if abs(VO_SCALE - 1.0) < 1e-6 else cv2.resize(frame_gray, (vo_w_s, vo_h_s), interpolation=cv2.INTER_AREA)
@@ -430,7 +554,8 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         # --- ADIM E: Olcek Uyumlu + CLAHE + ROI Pencere Tabanli Uydu Eslesmesi + USAC_MAGSAC ---
         sat_px, H_meas, dir_meas, inliers, inlier_pts = None, None, None, 0, []
         if not is_blind:
-            if abs(uav_scale - VO_SCALE) < 1e-6:
+            uav_h_s, uav_w_s, uav_mask_s = uav_mask_for(sc_i)
+            if abs(sc_i - VO_SCALE) < 1e-6:
                 uav_small = vo_gray
             else:
                 uav_small = cv2.resize(frame_gray, (uav_w_s, uav_h_s), interpolation=cv2.INTER_AREA)
@@ -438,27 +563,37 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             kp_uav, des_uav = det_uav.detectAndCompute(uav_in, uav_mask_s)
 
             if des_uav is not None and len(kp_uav) >= 10:
-                uav_pts_full = np.float32([k.pt for k in kp_uav]) / uav_scale
+                uav_pts_full = np.float32([k.pt for k in kp_uav]) / sc_i
                 pred_center = (x_kf if (use_kalman and kf_init) else last_px)
 
-                def try_match(sub_idx):
+                def match_good(sub_idx):
+                    """Oran testinden gecen eslesmeler; sub_idx None ise tum harita."""
+                    nonlocal n_match_calls, n_cand_kp
                     if sub_idx is None:
+                        n_match_calls += 1; n_cand_kp += len(des_sat)
                         matches = matcher_global.knnMatch(des_uav, des_sat, k=2)
-                        map_idx = None
                     else:
                         if len(sub_idx) < MIN_INLIERS:
-                            return None, 0, []
+                            return []
+                        n_match_calls += 1; n_cand_kp += len(sub_idx)
                         matches = matcher_roi.knnMatch(des_uav, des_sat[sub_idx], k=2)
-                        map_idx = sub_idx
                     good = [m[0] for m in matches if len(m) == 2 and m[0].distance < ratio_thresh * m[1].distance]
+                    if sub_idx is not None:
+                        good = [(m.queryIdx, int(sub_idx[m.trainIdx])) for m in good]
+                    else:
+                        good = [(m.queryIdx, m.trainIdx) for m in good]
+                    return good
+
+                def verify(good):
+                    """(kare noktasi, harita noktasi) eslesmelerinden MAGSAC++ homografisi + gecerlilik kontrolu."""
                     if len(good) < MIN_INLIERS:
                         return None, 0, []
-                    q_idx = [m.queryIdx for m in good]
-                    t_idx = [m.trainIdx if map_idx is None else map_idx[m.trainIdx] for m in good]
+                    q_idx = [g[0] for g in good]
+                    t_idx = [g[1] for g in good]
                     pu = uav_pts_full[q_idx].reshape(-1, 1, 2)
                     ps = sat_pts_all[t_idx].reshape(-1, 1, 2)
                     H, mask = cv2.findHomography(pu, ps, cv2.USAC_MAGSAC, 5.0)
-                    if not is_valid_homography(H) or mask is None:
+                    if not is_valid_homography(H, det_lo_i, det_hi_i) or mask is None:
                         return None, 0, []
                     inl = int(mask.sum())
                     if inl < MIN_INLIERS:
@@ -471,24 +606,66 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                         M4, _ = cv2.estimateAffinePartial2D(pu[inl_m], ps[inl_m], method=cv2.RANSAC, ransacReprojThreshold=4.0)
                         if M4 is not None and np.all(np.isfinite(M4)):
                             H4 = np.vstack([M4, [0.0, 0.0, 1.0]])
-                            if is_valid_homography(H4):
+                            if is_valid_homography(H4, det_lo_i, det_hi_i):
                                 H = H4
                     inl_pts = [tuple(uav_pts_full[q_idx[i]]) for i in range(len(good)) if mask[i]]
                     return H, inl, inl_pts
 
+                def try_match(sub_idx):
+                    if sub_idx is not None and len(sub_idx) < MIN_INLIERS:
+                        return None, 0, []
+                    return verify(match_good(sub_idx))
+
                 H, inl, inl_pts = None, 0, []
-                # 1) Tahmini konum varsa dinamik genisleyen ROI pencerelerinde (+-300 px -> +-600 px) ara
-                if pred_center is not None:
-                    cx, cy = float(pred_center[0]), float(pred_center[1])
-                    for rad in ROI_RADII_PX:
-                        roi_mask = (np.abs(sat_pts_all[:, 0] - cx) <= rad) & (np.abs(sat_pts_all[:, 1] - cy) <= rad)
-                        H, inl, inl_pts = try_match(np.where(roi_mask)[0])
+                if args.search == "roi":
+                    # 1) Tahmini konum varsa dinamik genisleyen ROI pencerelerinde (+-300 px -> +-600 px) ara
+                    if pred_center is not None:
+                        cx, cy = float(pred_center[0]), float(pred_center[1])
+                        for rad in ROI_RADII_PX:
+                            roi_mask = (np.abs(sat_pts_all[:, 0] - cx) <= rad) & (np.abs(sat_pts_all[:, 1] - cy) <= rad)
+                            H, inl, inl_pts = try_match(np.where(roi_mask)[0])
+                            if H is not None:
+                                roi_hits += 1
+                                break
+                    # 2) Ilk karede veya dinamik ROI basarisiz olursa tum haritada (global) ara
+                    if H is None:
+                        H, inl, inl_pts = try_match(None)
+                else:
+                    # v3 karo aramasi: (1) belirsizlige gore dairesel pencere, (2) komsu karolar 3x3 -> 5x5,
+                    # (3) yeniden konumlama: tum haritada tek oylama, en cok oy alan k karoda ayri ayri dogrulama
+                    tracking = pred_center is not None and fail_streak < args.reloc_after
+                    if tracking:
+                        cx, cy = float(pred_center[0]), float(pred_center[1])
+                        sig = (float(np.sqrt(max(np.linalg.eigvalsh(P_kf).max(), 0.0)))
+                               if (use_kalman and kf_init) else SIGMA0_PX)
+                        r_px = 3.0 * sig + VMAX_PX * (1 + fail_streak) + HALF_DIAG_F[idx]
+                        circ = np.hypot(sat_pts_all[:, 0] - cx, sat_pts_all[:, 1] - cy) <= r_px
+                        H, inl, inl_pts = try_match(np.where(circ)[0])
                         if H is not None:
                             roi_hits += 1
-                            break
-                # 2) Ilk karede veya dinamik ROI basarisiz olursa tum haritada (global) ara
-                if H is None:
-                    H, inl, inl_pts = try_match(None)
+                        else:
+                            for ring in (1, 2):
+                                n_expand += 1
+                                H, inl, inl_pts = try_match(ring_indices(tiles, (cx, cy), ring))
+                                if H is not None:
+                                    break
+                    if not tracking:
+                        # tahmin yok (ilk kare / kacirilma) ya da reloc_after kare ust uste kayip: yeniden konumlan;
+                        # takipteyken bulunamazsa VO/KF koprulemesi devam eder (tum haritaya her karede bakilmaz)
+                        n_reloc += 1
+                        good_all = match_good(None)
+                        if len(good_all) >= MIN_INLIERS:
+                            t_arr = np.array([g[1] for g in good_all])
+                            votes = np.array([np.isin(t["idx"], t_arr).sum() for t in tiles])
+                            best = (None, 0, [])
+                            for ti in np.argsort(-votes)[:args.topk]:
+                                if votes[ti] < MIN_INLIERS:
+                                    break
+                                in_t = set(tiles[ti]["idx"].tolist())
+                                cand = verify([g for g in good_all if g[1] in in_t])
+                                if cand[0] is not None and cand[1] > best[1]:
+                                    best = cand
+                            H, inl, inl_pts = best
 
                 if H is not None:
                     m_pt = cv2.perspectiveTransform(center, H)[0][0]
@@ -568,6 +745,10 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 mode = "LOST"
         prev_vo_gray = vo_gray
 
+        if mode == "MAP":
+            fail_streak = 0
+        elif not is_blind:
+            fail_streak += 1
         if last_px is not None:
             out_px[idx] = last_px
             dir_px[idx] = last_dir
@@ -594,7 +775,9 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 px=out_px, lat=lat, lon=lon, heading=heading,
                 err=err_m, head_err=head_err, modes=modes, inliers=inliers_arr,
                 inlier_pts=inlier_pts_all, fps=N / loop_time, t_sat=t_sat,
-                n_sat_kp=len(kp_sat), gated=gated_count, roi_hits=roi_hits, relocks=relock_count)
+                n_sat_kp=len(kp_sat), gated=gated_count, roi_hits=roi_hits, relocks=relock_count,
+                match_calls=n_match_calls, cand_kp=n_cand_kp, reloc_calls=n_reloc, expand_calls=n_expand,
+                kidnaps=kidnaps, n_tiles=(len(tiles) if tiles else 0))
 
 
 # =====================================================================
@@ -626,7 +809,33 @@ def summarize(name, r, subset=None, subset_name="Tum kareler"):
         "MAE (m)": mae, "RMSE (m)": rmse, "Maks. Hata (m)": mx,
         "MAE-MAP (m)": mae_map, "MAE-VO (m)": mae_vo,
         "Heading MAE (deg)": round(float(np.nanmean(np.abs(herr)) if np.isfinite(herr).any() else np.nan), 2),
+        **(_run_level(r) if subset is None else {}),
     }
+
+
+def _run_level(r):
+    """v3: kosu duzeyi maliyet ve kacirilma (E10) olcutleri."""
+    out = {"Arama": args.search,
+           "Eslestirme/kare": round(r["match_calls"] / N, 2),
+           "Aday nokta/kare": int(round(r["cand_kp"] / N)),
+           "Yeniden konumlama": r["reloc_calls"]}
+    if r["kidnaps"]:
+        lat_frames, false_locks, never = [], 0, 0
+        bounds = r["kidnaps"] + [N]
+        for k, k_next in zip(bounds[:-1], bounds[1:]):
+            hits = np.where(r["modes"][k:k_next] == "MAP")[0]
+            if len(hits) == 0:
+                never += 1
+                continue
+            j = k + int(hits[0])
+            lat_frames.append(j - k)
+            if r["err"][j] > 5.0:
+                false_locks += 1
+        out.update({"Kacirilma (n)": len(r["kidnaps"]),
+                    "Ort. yeniden kilit (kare)": round(float(np.mean(lat_frames)), 2) if lat_frames else np.nan,
+                    "Maks. yeniden kilit (kare)": int(max(lat_frames)) if lat_frames else np.nan,
+                    "Yanlis kilit (>5 m)": false_locks, "Kilitlenemedi": never})
+    return out
 
 
 def _find_contiguous_spans(mask_bool):
@@ -694,7 +903,9 @@ print(summary.to_string(index=False))
 for k in RUNS:
     r = results[k]
     print(f"{RUN_DEFS[k][0]:>18}: uydu on-isleme {r['t_sat']:.2f} s ({r['n_sat_kp']} kp) | ROI isabeti {r['roi_hits']} | "
-          f"kapidan donen {r['gated']} | yeniden kilitlenme {r['relocks']}")
+          f"kapidan donen {r['gated']} | yeniden kilitlenme {r['relocks']} | "
+          f"eslestirme/kare {r['match_calls'] / N:.2f} | aday nokta/kare {r['cand_kp'] / N:.0f} | "
+          f"karo {r['n_tiles']} | genisletme {r['expand_calls']} | yeniden konumlama {r['reloc_calls']}")
 summary.to_csv(OUT_SUMMARY, index=False)
 
 per_frame = {"frame": np.arange(N), "gt_lat": gt_lat, "gt_lon": gt_lon, "gt_heading_deg": gt_heading}

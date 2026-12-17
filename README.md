@@ -36,10 +36,24 @@ Switching the search window off makes ORB 3.5× slower and lowers its lock rate 
 With a reference map from a different provider (Esri World Imagery) the classical features register no frame, the main open problem for the next phase.
 All per-run tables are in [`results/`](results).
 
+### Step G (December 2026): tile search, kidnapping, real flight, learned matching
+
+| Experiment | Result |
+|---|---|
+| E7 tile search, campus, ORB | 34.6 FPS vs 24.8 FPS with the fixed windows (+40 %) and 9.0 FPS without them; lock rate 89.5 % in both; 44 % fewer map keypoints compared per frame |
+| E7 tile search, campus, SIFT | 10.5 vs 9.3 FPS; lock rate 99.0 % vs 98.5 %; mean error 0.32 m in both |
+| E10 kidnapping every 50 frames, ORB + VO + KF | 11 of 11 relocks without a false lock (mean 0.09 frames with windows, 0.27 with tiles) |
+| E11 real DJI frames (0021), Google and Esri maps | 0 % lock; even with the true position given, SIFT finds no correct match (low altitude, uniform and repainted court) |
+| E9 oracle, synthetic frame vs **Esri** map | SIFT registers 0 of 4 frames; ALIKED + LightGlue registers 3 of 4 (1.1–2.4 m) |
+
+FPS values of step G come from a four-core Linux VM and are comparable only among themselves. Details and commands: [`results/step_g/README.md`](results/step_g/README.md).
+
 ## Repository layout
 
 ```
 uav_final_pipeline_v2.py   main pipeline (all experiments are selected with command-line options)
+tools/dji_to_dataset.py    DJI video with embedded telemetry -> dataset folder (frames, ground truth, sensors)
+tools/oracle_match.py      E9: can a matcher register a frame to the map when the position is known?
 make_esri_utm_map.py       resamples the Esri campus map onto the reference grid (experiment E6)
 diag_cross_source.py       diagnostic: SIFT matching on Google vs Esri maps around the true position
 datasets/                  ground truth of both scenarios; imagery is not included (see data/README.md)
@@ -96,6 +110,12 @@ python diag_cross_source.py
 
 # First version of the relocking rule, for comparison
 python uav_final_pipeline_v2.py --dataset kampus --runs sift_kf --gate legacy
+
+# Step G
+python uav_final_pipeline_v2.py --dataset kampus --runs sift,orb --search tiles --out step_g_tiles       # E7
+python uav_final_pipeline_v2.py --dataset kampus --runs orb_kf --blind none --kidnap 50 --search tiles    # E10
+python uav_final_pipeline_v2.py --dataset real_basket_0021 --blind none --alt-source sensors              # E11
+python tools/oracle_match.py e9_test --matchers sift,aliked_lg                                            # E9
 ```
 
 Main options:
@@ -107,7 +127,12 @@ Main options:
 | `--roi on\|off` | search window around the previous estimate | `on` |
 | `--gate v2\|legacy` | relocking rule of the Kalman filter | `v2` |
 | `--blind` | simulated outage of map matching (`auto`, `none`, `START-END`) | `auto` (campus: 200–270) |
-| `--alt`, `--hfov` | altitude (m) and horizontal field of view (°) used for the scale limits | 250, 37.497 |
+| `--alt`, `--hfov` | altitude (m) and horizontal field of view (°) used for the scale limits | `meta.json`, else 250, 37.497 |
+| `--alt-source const\|sensors` | one altitude, or barometric altitude per frame from `sensors.csv` (never the ground truth) | `const` |
+| `--search roi\|tiles` | fixed windows (±300 → ±600 px → whole map), or uncertainty-sized window → neighbouring tiles (3×3, 5×5) → tile voting for relocalization | `roi` |
+| `--tile-m`, `--vmax`, `--reloc-after`, `--topk` | tile size (m), maximum motion per frame (m), failed frames before relocalization, tiles verified when relocalizing | 256, 5, 5, 5 |
+| `--kidnap N` | E10: forget the position every N frames and measure the time to relock | 0 (off) |
+| `--mask-bottom`, `--sift-scale` | rows masked at the bottom (logo band, −1: none); SIFT frame scale (`auto`: from altitude and FOV) | 650, 1.0 |
 | `--map` | alternative reference map | first `.tif` of the dataset |
 | `--out` | output folder | `step_f_<scenario>_results` |
 | `--limit N` | use only the first N frames (quick test) | all |
@@ -117,7 +142,7 @@ Outputs per run: `final_summary.csv` (one row per configuration), `final_metrics
 
 ## Next steps
 
-Learned matching (SuperPoint/XFeat + LightGlue) for cross-source maps, tile-based search around the last known position, adaptive filter noise, attitude correction for tilted cameras, a modular refactoring with unit tests, a ground-station interface and a test on embedded hardware. See Section 6.4 of the report.
+Learned matching (ALIKED + LightGlue) inside the pipeline for cross-source maps (the oracle test in step G is promising), a nadir waypoint flight over the campus at 100–120 m, adaptive filter noise, attitude correction for tilted cameras, a modular refactoring with unit tests, a ground-station interface and a test on embedded hardware. See Section 6.4 of the report.
 
 ## Citation
 
@@ -134,6 +159,7 @@ Learned matching (SuperPoint/XFeat + LightGlue) for cross-source maps, tile-base
 ## License
 
 Code: MIT (see [`LICENSE`](LICENSE)). The license does not cover the imagery used to produce the results.
+Real drone videos: [Google Drive folder](https://drive.google.com/drive/folders/1YGz9RtFArazdxPJDY-YCjqNPYnHonepb?usp=drive_link) (see [`data/README.md`](data/README.md)).
 
 ---
 

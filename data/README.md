@@ -28,6 +28,33 @@ The older layout, in which the campus data sit next to `uav_final_pipeline_v2.py
 3. **Ground truth.** For every frame the camera pose was exported from the Unreal sequencer. The localization code never reads this file; it is used only for evaluation.
 4. **Esri map (E6).** Esri World Imagery tiles at zoom 18 were mosaicked into `campus.png`; `make_esri_utm_map.py` resamples the mosaic onto the grid of `sakarya_kampus_ref.tif` and writes `maps_alt/kampus_esri_utm35n.tif`.
 
+## Real flights (DJI Air 3S, campus)
+
+The real drone videos of the campus are kept in a Google Drive folder:
+**[üni-drone videos](https://drive.google.com/drive/folders/1YGz9RtFArazdxPJDY-YCjqNPYnHonepb?usp=drive_link)**
+(13 videos, about 4 minutes; nine DJI Air 3S MP4 files with embedded per-frame telemetry and four MOV files without it).
+
+Only `DJI_20261103092543_0021_D.MP4` looks straight down (gimbal −90°): 579 frames, hovering over a basketball court while climbing from 58 m to 89 m. The other videos are oblique (gimbal −5° to −29°). A dataset is built from a video with
+
+```bash
+python tools/dji_to_dataset.py DJI_20261103092543_0021_D.MP4 --out datasets/real_basket_0021 \
+       --stride 5 --width 1280 --nadir-only
+cp datasets/kampus/sakarya_kampus_ref.tif datasets/real_basket_0021/   # the campus map covers the court
+python uav_final_pipeline_v2.py --dataset real_basket_0021 --blind none --alt-source sensors --runs sift,orb
+```
+
+The tool needs no ffmpeg: it parses the MP4 boxes in Python, decodes the telemetry track (`djmd`, protobuf) without its schema and reads the frames with OpenCV. It writes
+
+| File | Content |
+|---|---|
+| `frames/*.png` | selected frames (every 5th, 1280 × 720) |
+| `ground_truth.csv` | aircraft GNSS position, `heading_deg` = gimbal yaw (camera heading), attitudes; **evaluation only** |
+| `sensors.csv` | barometric height above the take-off point per frame; read by the pipeline with `--alt-source sensors` |
+| `telemetry_all.csv` | telemetry of every video frame |
+| `meta.json` | source, camera, assumptions and the pipeline settings (`hfov_deg`, `alt_m`, `mask_bottom_y`) |
+
+Notes: the ground truth is consumer GNSS (metre level), so real-data errors below a few metres are not meaningful. The horizontal field of view (71.5°) is derived from DJI's 84° diagonal FOV assuming a 4:3 sensor without crop and should be calibrated. The Air 3S gimbal pans ±27°, so the camera heading is the gimbal yaw, not the aircraft yaw.
+
 ## Ground-truth columns
 
 | Column | Meaning |
