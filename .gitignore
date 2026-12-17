@@ -33,3 +33,8 @@ env/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+/.torch/
+/.venv-lg/
+/lg_scratch/
+/results/step_h/*/final_benchmark.png

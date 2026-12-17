@@ -9,3 +9,4 @@ pillow>=10.0
 # Optional, learned matching (tools/oracle_match.py, ALIKED + LightGlue):
 #   GTX 10xx (Pascal) needs the CUDA 12.6 build:  pip install "torch<2.15" --index-url https://download.pytorch.org/whl/cu126
 #   then:                                         pip install kornia
+# Integrated lg and lg_kf runs: see results/step_h/README.md for the tested GPU environment.

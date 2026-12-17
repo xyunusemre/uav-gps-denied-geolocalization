@@ -55,7 +55,8 @@ parser.add_argument("--roi", type=str, default="on", choices=["on", "off"],
 parser.add_argument("--gate", type=str, default="v2", choices=["v2", "legacy"],
                     help="v2: tutarlilik kontrollu yeniden kilitlenme | legacy: v1 kurali (3 retten sonra kosulsuz kabul, >=35 inlier kapisiz)")
 parser.add_argument("--runs", type=str, default="sift,orb,sift_kf,orb_kf",
-                    help="Calistirilacak yapilandirmalar: sift, orb, sift_kf, orb_kf")
+                    help="Calistirilacak yapilandirmalar: sift, orb, sift_kf, orb_kf, lg, lg_kf")
+parser.add_argument("--lg-kp", type=int, default=1024, help="ALIKED keypoints per image")
 parser.add_argument("--video", action="store_true", help="Demo videosu da uret (yavas)")
 parser.add_argument("--limit", type=int, default=0, help="Yalnizca ilk N kareyi kullan (hizli deneme icin)")
 args, _ = parser.parse_known_args()
@@ -98,7 +99,7 @@ if args.mask_bottom is not None and args.mask_bottom < 0:
     args.mask_bottom = None
 
 tif_files = sorted(glob.glob(os.path.join(DATASET_DIR, "*.tif")))
-if not tif_files:
+if not tif_files and not args.map:
     raise FileNotFoundError(f"GeoTIFF (.tif) bulunamadi: {DATASET_DIR} (veri kurulumu icin data/README.md)")
 GEOTIFF_PATH = os.path.abspath(args.map) if args.map else tif_files[0]
 FRAMES_DIR   = os.path.join(DATASET_DIR, "frames") if os.path.isdir(os.path.join(DATASET_DIR, "frames")) else DATASET_DIR
@@ -425,7 +426,14 @@ if (gt_px[:, 0].min() < 0 or gt_px[:, 1].min() < 0 or
 # =====================================================================
 def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
     t_sat = time.perf_counter()
-    if method == "SIFT":
+    learned = None
+    if method == "LG":
+        from tools.learned_map import LearnedMap
+        if args.reloc_after < 1 or args.search != "tiles" or args.topk < 1 or args.lg_kp < MIN_INLIERS or TILE_PX < 16:
+            raise ValueError("LG requires --search tiles, positive topk and sufficient features/tile size")
+        tiles, _, _ = build_tiles(np.empty((0, 2)), sat_w, sat_h, TILE_PX, TILE_STRIDE_PX)
+        learned = LearnedMap(sat_bgr, tiles, TILE_PX, args.lg_kp, MIN_INLIERS)
+    elif method == "SIFT":
         uav_scale = SIFT_UAV_SCALE
         ratio_thresh = 0.75
         det_sat = cv2.SIFT_create(nfeatures=10000)
@@ -440,10 +448,11 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         det_uav = cv2.ORB_create(nfeatures=1500, scaleFactor=1.2, nlevels=8, fastThreshold=10)
         matcher_global = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
         matcher_roi = matcher_global
-    sat_pts_all = np.float32([k.pt for k in kp_sat])
-    tiles = None
-    if args.search == "tiles":
-        tiles, n_tx, n_ty = build_tiles(sat_pts_all, sat_w, sat_h, TILE_PX, TILE_STRIDE_PX)
+    if learned is None:
+        sat_pts_all = np.float32([k.pt for k in kp_sat])
+        tiles = None
+        if args.search == "tiles":
+            tiles, n_tx, n_ty = build_tiles(sat_pts_all, sat_w, sat_h, TILE_PX, TILE_STRIDE_PX)
     t_sat = time.perf_counter() - t_sat   # cevrimdisi on-isleme (FPS'e dahil degil)
 
     # Olceklenmis kare maskeleri (Cesium / Google Maps filigranini maskele); olcek kare basina degisebilir
@@ -553,7 +562,19 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
 
         # --- ADIM E: Olcek Uyumlu + CLAHE + ROI Pencere Tabanli Uydu Eslesmesi + USAC_MAGSAC ---
         sat_px, H_meas, dir_meas, inliers, inlier_pts = None, None, None, 0, []
-        if not is_blind:
+        H = None
+        if learned is not None and not is_blind:
+            prior = x_kf if use_kalman and kf_init else last_px
+            if prior is None or (fail_streak >= args.reloc_after and (fail_streak - args.reloc_after) % 10 == 0):
+                prior = None
+                n_reloc += 1
+            H, inl, inl_pts = learned.locate(
+                cv2.imread(frame_paths[idx]), HALF_DIAG_F[idx] * 2 / np.hypot(fw, fh),
+                prior, last_dir, args.topk, LOGO_MASK_Y)
+            n_match_calls, n_cand_kp = learned.calls, learned.compared
+            if idx % 25 == 0 or prior is None:
+                print(f"LG frame {idx}: {inl} inliers, {n_match_calls} calls", flush=True)
+        elif not is_blind:
             uav_h_s, uav_w_s, uav_mask_s = uav_mask_for(sc_i)
             if abs(sc_i - VO_SCALE) < 1e-6:
                 uav_small = vo_gray
@@ -667,16 +688,15 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                                     best = cand
                             H, inl, inl_pts = best
 
-                if H is not None:
-                    m_pt = cv2.perspectiveTransform(center, H)[0][0]
-                    if 0 <= m_pt[0] < sat_w and 0 <= m_pt[1] < sat_h:
-                        sat_px = (float(m_pt[0]), float(m_pt[1]))
-                        H_meas = H.astype(np.float64)
-                        p_pt = cv2.perspectiveTransform(probe, H)[0][0]
-                        dir_meas = (float(p_pt[0] - m_pt[0]), float(p_pt[1] - m_pt[1]))
-                        inliers = inl
-                        inlier_pts = inl_pts
-
+        if H is not None:
+            m_pt = cv2.perspectiveTransform(center, H)[0][0]
+            if 0 <= m_pt[0] < sat_w and 0 <= m_pt[1] < sat_h:
+                sat_px = (float(m_pt[0]), float(m_pt[1]))
+                H_meas = H.astype(np.float64)
+                p_pt = cv2.perspectiveTransform(probe, H)[0][0]
+                dir_meas = (float(p_pt[0] - m_pt[0]), float(p_pt[1] - m_pt[1]))
+                inliers = inl
+                inlier_pts = inl_pts
         # --- ADIM D: Gercek Kalman Fuzyonu ve Mahalanobis Gating ---
         if use_kalman:
             if sat_px is not None:
@@ -775,7 +795,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 px=out_px, lat=lat, lon=lon, heading=heading,
                 err=err_m, head_err=head_err, modes=modes, inliers=inliers_arr,
                 inlier_pts=inlier_pts_all, fps=N / loop_time, t_sat=t_sat,
-                n_sat_kp=len(kp_sat), gated=gated_count, roi_hits=roi_hits, relocks=relock_count,
+                n_sat_kp=learned.count if learned else len(kp_sat), gated=gated_count, roi_hits=roi_hits, relocks=relock_count,
                 match_calls=n_match_calls, cand_kp=n_cand_kp, reloc_calls=n_reloc, expand_calls=n_expand,
                 kidnaps=kidnaps, n_tiles=(len(tiles) if tiles else 0))
 
@@ -854,13 +874,15 @@ def _find_contiguous_spans(mask_bool):
     return spans
 
 
-print(f"[{SCENARIO_TITLE}] Toplam {N} kare uzerinde Adim E (ROI + Olcek Uyumu + CLAHE + Grid-ORB + USAC_MAGSAC) testleri calistiriliyor...")
+print(f"[{SCENARIO_TITLE}] Toplam {N} kare | {RUNS} | arama: {args.search}")
 if BLIND_RANGE is not None:
     print(f"Not: Yapay uydu korlugu aktif -> Kare {BLIND_RANGE[0]}..{BLIND_RANGE[1]}")
 else:
     print("Not: Yapay uydu korlugu KAPALI -> Dogal su/agaclik/tarim gecisleri test ediliyor.")
 
 RUN_DEFS = {
+    "lg": ("ALIKED + LightGlue + VO", dict(method="LG")),
+    "lg_kf": ("ALIKED + LightGlue + VO + KF", dict(method="LG", blind_range=BLIND_RANGE, use_kalman=True)),
     "sift":    ("SIFT (+VO yedek)",    dict(method="SIFT")),
     "orb":     ("ORB (+VO yedek)",     dict(method="ORB")),
     "sift_kf": ("SIFT + VO + KF",      dict(method="SIFT", blind_range=BLIND_RANGE, use_kalman=True)),
@@ -927,7 +949,7 @@ ax1 = fig.add_subplot(gs[:, 0]); ax2 = fig.add_subplot(gs[0, 1]); ax3 = fig.add_
 
 ax1.imshow(sat_rgb)
 ax1.plot(gt_px[:, 0], gt_px[:, 1], color="white", linewidth=2.5, linestyle="--", label="Gercek Rota (UE5 GT)")
-COLORS = {"sift": "green", "orb": "orange", "sift_kf": "blue", "orb_kf": "magenta"}
+COLORS = {"lg": "teal", "lg_kf": "purple", "sift": "green", "orb": "orange", "sift_kf": "blue", "orb_kf": "magenta"}
 for k in RUNS:
     p = results[k]["px"]
     ax1.plot(p[:, 0], p[:, 1], color=COLORS[k], linewidth=1.4, label=RUN_DEFS[k][0])
@@ -958,7 +980,7 @@ plt.close(fig)
 # =====================================================================
 # 6. Demo videosu (ayri gecis -> FPS olcumunu etkilemez)
 # =====================================================================
-VID_KEY = next((k for k in ("sift_kf", "orb_kf") if k in results), None)
+VID_KEY = next((k for k in ("sift_kf", "orb_kf", "lg_kf") if k in results), None)
 if not args.video or VID_KEY is None:
     print(f"\nTamamlandi!\n- Grafik : {OUT_IMG}\n- Kare CSV: {OUT_CSV}\n- Ozet   : {OUT_SUMMARY}")
     raise SystemExit(0)

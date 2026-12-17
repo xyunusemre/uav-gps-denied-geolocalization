@@ -1,0 +1,2 @@
+Kume,Yontem,Kare,FPS,MAP (%),VO (%),LOST (%),Ort. Inlier (MAP),MAE (m),RMSE (m),Maks. Hata (m),MAE-MAP (m),MAE-VO (m),Heading MAE (deg),Arama,Eslestirme/kare,Aday nokta/kare,Yeniden konumlama
+Tum kareler,ALIKED + LightGlue + VO + KF,599,2.61,75.0,25.0,0.0,52.7,1.66,1.91,7.29,1.53,2.06,0.88,tiles,2.99,3065,18

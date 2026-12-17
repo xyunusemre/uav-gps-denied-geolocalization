@@ -166,3 +166,7 @@ Real drone videos: [Google Drive folder](https://drive.google.com/drive/folders/
 ### Türkçe özet
 
 Bu depo, GPS'in olmadığı ya da karıştırıldığı durumlarda bir İHA'nın konumunu ve yönünü, aşağı bakan kameranın görüntülerini coğrafi referanslı uydu haritasıyla eşleştirerek bulan sistemi içerir. Eşleşmenin olmadığı karelerde görsel odometri ve Kalman filtresi devreye girer. Sakarya Üniversitesi kampüsü üzerindeki sentetik uçuşta ortalama hata SIFT ile 0,32 m, ORB ile 0,65 m'dir. Kurulum ve çalıştırma komutları yukarıdadır; ayrıntılar `docs/` klasöründeki raporlardadır. Görüntü verileri lisans koşulları nedeniyle depoda yer almaz (`data/README.md`).
+
+## Learned cross-source matching
+
+[Step H](results/step_h/README.md) documents the optional ALIKED + LightGlue tile matcher, setup, and 599-frame Esri benchmark without labelled pose input to the matcher.
