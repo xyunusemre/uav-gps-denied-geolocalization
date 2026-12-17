@@ -23,33 +23,61 @@ class LearnedMap(AlikedLightGlue):
         self.count = sum(f["keypoints"].shape[1] for _, f in self.bank)
         print("Map ready:", len(self.bank), "tiles,", self.count, "features", flush=True)
 
+    def prepare_index(self):
+        # Cache equal-size tile banks for batched descriptor scoring.
+        groups = {}
+        for i, (_, f) in enumerate(self.bank):
+            groups.setdefault(f["descriptors"].shape[1], []).append(i)
+        self.groups = []
+        for ids in groups.values():
+            for start in range(0, len(ids), 16):
+                batch = ids[start:start+16]
+                desc = self.torch.cat([self.bank[i][1]["descriptors"] for i in batch])
+                self.groups.append((self.torch.tensor(batch, device=self.dev), desc))
+
     def rank(self, query, k):
         # Score each tile by the mean of its strongest descriptor similarities.
         q = query["descriptors"][0][:256]
+        if hasattr(self, "groups"):
+            scores = q.new_empty(len(self.bank))
+            for ids, desc in self.groups:
+                sim = (q @ desc.transpose(1, 2)).amax(dim=2)
+                scores[ids] = sim.topk(min(40, len(q)), dim=1).values.mean(dim=1)
+            return scores.topk(min(k, len(scores))).indices.tolist()
         scores = []
         for _, f in self.bank:
             sim = (q @ f["descriptors"][0].T).amax(dim=1)
             scores.append(sim.topk(min(40, len(sim))).values.mean())
         return self.torch.stack(scores).topk(min(k, len(scores))).indices.tolist()
 
-    def locate(self, frame, scale, prior, direction, topk, mask_y):
+    def locate(self, frame, scale, prior, direction, topk, mask_y, guided=False):
         crop = frame[:mask_y]
         small = cv2.resize(crop, None, fx=2*scale, fy=2*scale, interpolation=cv2.INTER_AREA)
-        if prior is None:
+        if prior is None and not guided:
             angles = range(0, 360, 30)
         else:
             angles = [np.degrees(np.arctan2(direction[0], -direction[1]))]
         best = (None, 0, [])
         with self.torch.inference_mode():
-            for angle in angles:
-                rot, R = rotate_keep(small, -float(angle))
-                q = self._feats(rot)
-                if q["keypoints"].shape[1] < self.minimum:
-                    continue
-                if prior is None:
-                    ids = self.rank(q, topk)
-                else:
-                    ids = np.argsort(np.linalg.norm(self.centres-prior, axis=1))[:2]
+            def candidates():
+                deferred = []
+                for angle in angles:
+                    rot, R = rotate_keep(small, -float(angle))
+                    q = self._feats(rot)
+                    if q["keypoints"].shape[1] < self.minimum:
+                        continue
+                    if prior is None:
+                        ids = self.rank(q, topk)
+                    else:
+                        ids = np.argsort(np.linalg.norm(self.centres-prior, axis=1))[:2]
+                    if prior is None and not guided and hasattr(self, "groups"):
+                        # Check the strongest tile for each heading before the rest.
+                        deferred.append((q, R, ids[1:]))
+                        ids = ids[:1]
+                    yield q, R, ids
+                yield from deferred
+
+            for q, R, ids in candidates():
                 for i in ids:
                     origin, f = self.bank[i]
                     self.calls += 1

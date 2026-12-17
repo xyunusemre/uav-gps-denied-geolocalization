@@ -55,7 +55,7 @@ parser.add_argument("--roi", type=str, default="on", choices=["on", "off"],
 parser.add_argument("--gate", type=str, default="v2", choices=["v2", "legacy"],
                     help="v2: tutarlilik kontrollu yeniden kilitlenme | legacy: v1 kurali (3 retten sonra kosulsuz kabul, >=35 inlier kapisiz)")
 parser.add_argument("--runs", type=str, default="sift,orb,sift_kf,orb_kf",
-                    help="Calistirilacak yapilandirmalar: sift, orb, sift_kf, orb_kf, lg, lg_kf, hybrid_kf, sparse_kf")
+                    help="Calistirilacak yapilandirmalar: sift, orb, sift_kf, orb_kf, lg, lg_kf, hybrid_kf, sparse_kf, adaptive_kf")
 parser.add_argument("--hybrid-interval", type=int, default=3,
                     help="Minimum frames between learned retries during reliable VO tracking")
 parser.add_argument("--lg-kp", type=int, default=1024, help="ALIKED keypoints per image")
@@ -428,10 +428,12 @@ if (gt_px[:, 0].min() < 0 or gt_px[:, 1].min() < 0 or
 # =====================================================================
 def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
     t_sat = time.perf_counter()
+    vo_scale = 0.5 if method == 'ADAPTIVE' else VO_SCALE
     learned = None
     hybrid = method == "HYBRID"
-    scheduled = hybrid or method == "SPARSE"
-    local_features = method not in ("LG", "SPARSE")
+    adaptive = method == "ADAPTIVE"
+    scheduled = hybrid or method == "SPARSE" or adaptive
+    local_features = method not in ("LG", "SPARSE", "ADAPTIVE")
     if scheduled and args.hybrid_interval < 1:
         raise ValueError("--hybrid-interval must be positive")
     if method == "LG" or scheduled:
@@ -440,6 +442,11 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             raise ValueError("LG requires --search tiles, positive topk and sufficient features/tile size")
         tiles, _, _ = build_tiles(np.empty((0, 2)), sat_w, sat_h, TILE_PX, TILE_STRIDE_PX)
         learned = LearnedMap(sat_bgr, tiles, TILE_PX, args.lg_kp, MIN_INLIERS)
+    if adaptive:
+        from tools.adaptive_schedule import AdaptiveSchedule
+        schedule = AdaptiveSchedule(6 * args.reloc_after)
+        learned.prepare_index()
+        searches = np.full(N, "skip", dtype="<U6")
     if method == "SIFT":
         uav_scale = SIFT_UAV_SCALE
         ratio_thresh = 0.75
@@ -475,12 +482,12 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             _mask_cache[sc] = (hh, ww, m)
         return _mask_cache[sc]
 
-    vo_h_s, vo_w_s = int(round(fh0 * VO_SCALE)), int(round(fw0 * VO_SCALE))
+    vo_h_s, vo_w_s = int(round(fh0 * vo_scale)), int(round(fw0 * vo_scale))
     vo_mask_s = np.ones((vo_h_s, vo_w_s), dtype=np.uint8) * 255
-    vo_logo_y = int(LOGO_MASK_Y * VO_SCALE) if LOGO_MASK_Y is not None else vo_h_s
+    vo_logo_y = int(LOGO_MASK_Y * vo_scale) if LOGO_MASK_Y is not None else vo_h_s
     vo_mask_s[vo_logo_y:, :] = 0
-    S_vo_to_full = np.array([[1.0 / VO_SCALE, 0.0, 0.0], [0.0, 1.0 / VO_SCALE, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
-    S_full_to_vo = np.array([[VO_SCALE, 0.0, 0.0], [0.0, VO_SCALE, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    S_vo_to_full = np.array([[1.0 / vo_scale, 0.0, 0.0], [0.0, 1.0 / vo_scale, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    S_full_to_vo = np.array([[vo_scale, 0.0, 0.0], [0.0, vo_scale, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
 
     # Gercek Kalman Fuzyonu: Durum x = [px_x, px_y]^T, Kontrol girdisi u = [du_x, du_y]^T (VO yer degistirmesi)
     x_kf = np.zeros(2, dtype=np.float64)
@@ -521,13 +528,17 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             kf_init, consec_gates, rej_offsets = False, 0, []
             x_kf = np.zeros(2, dtype=np.float64); P_kf = np.eye(2, dtype=np.float64) * 4.0
             fail_streak = 0
+            if adaptive:
+                schedule.reset()
             kidnaps.append(idx)
         det_lo_i, det_hi_i, sc_i = DET_LO_F[idx], DET_HI_F[idx], float(scale_f[idx])
 
         # --- ADIM C + E: Tam Cozunurluklu 4-DoF Zincirleme Gorsel Odometri (Ihtiyac Aninda / Lazy) ---
-        vo_gray = frame_gray if abs(VO_SCALE - 1.0) < 1e-6 else cv2.resize(frame_gray, (vo_w_s, vo_h_s), interpolation=cv2.INTER_AREA)
+        vo_gray = frame_gray if abs(vo_scale - 1.0) < 1e-6 else cv2.resize(frame_gray, (vo_w_s, vo_h_s), interpolation=cv2.INTER_AREA)
 
+        track_count = 0
         def compute_vo_step():
+            nonlocal track_count
             if prev_vo_gray is None or last_H is None:
                 return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
             p0 = cv2.goodFeaturesToTrack(prev_vo_gray, maxCorners=350, qualityLevel=0.01, minDistance=20, mask=vo_mask_s)
@@ -537,7 +548,8 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             pb, stb, _ = cv2.calcOpticalFlowPyrLK(vo_gray, prev_vo_gray, p1, None, winSize=(21, 21), maxLevel=3)
             fb_err = np.linalg.norm(p0 - pb, axis=2).ravel()
             good_tr = (st.ravel() == 1) & (stb.ravel() == 1) & (fb_err < 1.0) & (p1[:, :, 1].ravel() < vo_logo_y)
-            if np.sum(good_tr) < 6:
+            track_count = int(good_tr.sum())
+            if track_count < 6:
                 return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
             vp, vc = p0[good_tr], p1[good_tr]
             M_2x3, _ = cv2.estimateAffinePartial2D(vc, vp, method=cv2.RANSAC, ransacReprojThreshold=2.0)
@@ -546,6 +558,11 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             sc = np.hypot(M_2x3[0, 0], M_2x3[1, 0])
             if not (0.90 <= sc <= 1.10):
                 return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
+            if adaptive:
+                # Use the altitude ratio to prevent scale drift on long VO spans.
+                M_2x3[:, :2] *= (ALT_F[idx] / ALT_F[idx-1]) / sc
+                offset = vp.reshape(-1, 2) - vc.reshape(-1, 2) @ M_2x3[:, :2].T
+                M_2x3[:, 2] = np.median(offset, axis=0)
             M_vo = np.vstack([M_2x3, [0.0, 0.0, 1.0]])
             M_full = S_vo_to_full @ M_vo @ S_full_to_vo
             prev_center = cv2.perspectiveTransform(center, last_H)[0][0]
@@ -577,7 +594,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         calls_before = n_match_calls
         if local_features and not is_blind:
             uav_h_s, uav_w_s, uav_mask_s = uav_mask_for(sc_i)
-            if abs(sc_i - VO_SCALE) < 1e-6:
+            if abs(sc_i - vo_scale) < 1e-6:
                 uav_small = vo_gray
             else:
                 uav_small = cv2.resize(frame_gray, (uav_w_s, uav_h_s), interpolation=cv2.INTER_AREA)
@@ -702,7 +719,14 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         # scheduled refresh if initialization or visual motion has failed.
         if learned is not None and not is_blind and H is None:
             prior = x_kf if use_kalman and kf_init else last_px
-            if scheduled:
+            guided = False
+            if adaptive:
+                search = schedule.plan(idx, prior is not None, vo_step_ok, track_count)
+                searches[idx] = search
+                guided = search == "guided"
+                global_retry = search in ("guided", "full")
+                due = search != "skip"
+            elif scheduled:
                 global_retry = fail_streak >= 6 * args.reloc_after and fail_streak % (6 * args.reloc_after) == 0
                 due = prior is None or not vo_step_ok or global_retry or idx - last_lg >= args.hybrid_interval
             else:
@@ -715,7 +739,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 old_calls, old_kp = learned.calls, learned.compared
                 H, inl, inl_pts = learned.locate(
                     cv2.imread(frame_paths[idx]), HALF_DIAG_F[idx] * 2 / np.hypot(fw, fh),
-                    prior, last_dir, args.topk, LOGO_MASK_Y)
+                    prior, last_dir, args.topk, LOGO_MASK_Y, guided=guided)
                 lg_calls[idx] = learned.calls - old_calls
                 n_match_calls += lg_calls[idx]
                 n_cand_kp += learned.compared - old_kp
@@ -811,6 +835,8 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             dir_px[idx] = last_dir
         if mode != "MAP":
             source[idx] = ""
+        if adaptive:
+            schedule.observe(idx, searches[idx], mode == "MAP", inliers)
         modes[idx] = mode
         inliers_arr[idx] = inliers
 
@@ -834,7 +860,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 px=out_px, lat=lat, lon=lon, heading=heading,
                 err=err_m, head_err=head_err, modes=modes, inliers=inliers_arr,
                 inlier_pts=inlier_pts_all, fps=N / loop_time, t_sat=t_sat,
-                source=source, lg_calls=lg_calls, orb_calls=orb_calls,
+                source=source, lg_calls=lg_calls, orb_calls=orb_calls, searches=searches if adaptive else None,
                 n_sat_kp=(learned.count if learned else 0) + (len(kp_sat) if local_features else 0), gated=gated_count, roi_hits=roi_hits, relocks=relock_count,
                 match_calls=n_match_calls, cand_kp=n_cand_kp, reloc_calls=n_reloc, expand_calls=n_expand,
                 kidnaps=kidnaps, n_tiles=(len(tiles) if tiles else 0))
@@ -921,6 +947,7 @@ else:
     print("Not: Yapay uydu korlugu KAPALI -> Dogal su/agaclik/tarim gecisleri test ediliyor.")
 
 RUN_DEFS = {
+    "adaptive_kf": ("Adaptive LG + VO + KF", dict(method="ADAPTIVE", blind_range=BLIND_RANGE, use_kalman=True)),
     "sparse_kf": ("Periodic LG + VO + KF", dict(method="SPARSE", blind_range=BLIND_RANGE, use_kalman=True)),
     "hybrid_kf": ("ORB + LG + VO + KF", dict(method="HYBRID", blind_range=BLIND_RANGE, use_kalman=True)),
     "lg": ("ALIKED + LightGlue + VO", dict(method="LG")),
@@ -975,7 +1002,9 @@ summary.to_csv(OUT_SUMMARY, index=False)
 per_frame = {"frame": np.arange(N), "gt_lat": gt_lat, "gt_lon": gt_lon, "gt_heading_deg": gt_heading}
 for tag in RUNS:
     r = results[tag]
-    if tag in ("hybrid_kf", "sparse_kf"):
+    if tag == "adaptive_kf":
+        per_frame[f"{tag}_search"] = r["searches"]
+    if tag in ("hybrid_kf", "sparse_kf", "adaptive_kf"):
         per_frame[f"{tag}_source"] = r["source"]
         per_frame[f"{tag}_lg_calls"] = r["lg_calls"]
         per_frame[f"{tag}_orb_calls"] = r["orb_calls"]
@@ -995,7 +1024,7 @@ ax1 = fig.add_subplot(gs[:, 0]); ax2 = fig.add_subplot(gs[0, 1]); ax3 = fig.add_
 
 ax1.imshow(sat_rgb)
 ax1.plot(gt_px[:, 0], gt_px[:, 1], color="white", linewidth=2.5, linestyle="--", label="Gercek Rota (UE5 GT)")
-COLORS = {"sparse_kf": "brown", "hybrid_kf": "navy", "lg": "teal", "lg_kf": "purple", "sift": "green", "orb": "orange", "sift_kf": "blue", "orb_kf": "magenta"}
+COLORS = {"adaptive_kf": "darkred", "sparse_kf": "brown", "hybrid_kf": "navy", "lg": "teal", "lg_kf": "purple", "sift": "green", "orb": "orange", "sift_kf": "blue", "orb_kf": "magenta"}
 for k in RUNS:
     p = results[k]["px"]
     ax1.plot(p[:, 0], p[:, 1], color=COLORS[k], linewidth=1.4, label=RUN_DEFS[k][0])
@@ -1026,7 +1055,7 @@ plt.close(fig)
 # =====================================================================
 # 6. Demo videosu (ayri gecis -> FPS olcumunu etkilemez)
 # =====================================================================
-VID_KEY = next((k for k in ("sift_kf", "orb_kf", "lg_kf", "hybrid_kf", "sparse_kf") if k in results), None)
+VID_KEY = next((k for k in ("sift_kf", "orb_kf", "lg_kf", "hybrid_kf", "sparse_kf", "adaptive_kf") if k in results), None)
 if not args.video or VID_KEY is None:
     print(f"\nTamamlandi!\n- Grafik : {OUT_IMG}\n- Kare CSV: {OUT_CSV}\n- Ozet   : {OUT_SUMMARY}")
     raise SystemExit(0)
