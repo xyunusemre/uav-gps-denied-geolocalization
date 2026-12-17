@@ -1,0 +1,4 @@
+run,frames,fps,map_frames,vo_frames,lost_frames,mae_m,rmse_m,p95_m,max_m,over_5m,longest_vo,heading_mae,orb_locks,lg_locks,orb_calls,lg_calls,lg_frames
+lg,599,2.87,449,150,0,1.6635,1.9119,3.2895,7.2909,9,45,0.8804,,,,,
+hybrid,599,7.02,153,446,0,1.388,1.4868,2.3963,2.8077,0,51,0.842,0.0,153.0,598.0,411.0,201.0
+sparse,599,8.86,153,446,0,1.388,1.4868,2.3963,2.8077,0,51,0.842,0.0,153.0,0.0,411.0,201.0

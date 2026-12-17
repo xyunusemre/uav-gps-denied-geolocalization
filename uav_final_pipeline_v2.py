@@ -55,7 +55,9 @@ parser.add_argument("--roi", type=str, default="on", choices=["on", "off"],
 parser.add_argument("--gate", type=str, default="v2", choices=["v2", "legacy"],
                     help="v2: tutarlilik kontrollu yeniden kilitlenme | legacy: v1 kurali (3 retten sonra kosulsuz kabul, >=35 inlier kapisiz)")
 parser.add_argument("--runs", type=str, default="sift,orb,sift_kf,orb_kf",
-                    help="Calistirilacak yapilandirmalar: sift, orb, sift_kf, orb_kf, lg, lg_kf")
+                    help="Calistirilacak yapilandirmalar: sift, orb, sift_kf, orb_kf, lg, lg_kf, hybrid_kf, sparse_kf")
+parser.add_argument("--hybrid-interval", type=int, default=3,
+                    help="Minimum frames between learned retries during reliable VO tracking")
 parser.add_argument("--lg-kp", type=int, default=1024, help="ALIKED keypoints per image")
 parser.add_argument("--video", action="store_true", help="Demo videosu da uret (yavas)")
 parser.add_argument("--limit", type=int, default=0, help="Yalnizca ilk N kareyi kullan (hizli deneme icin)")
@@ -427,13 +429,18 @@ if (gt_px[:, 0].min() < 0 or gt_px[:, 1].min() < 0 or
 def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
     t_sat = time.perf_counter()
     learned = None
-    if method == "LG":
+    hybrid = method == "HYBRID"
+    scheduled = hybrid or method == "SPARSE"
+    local_features = method not in ("LG", "SPARSE")
+    if scheduled and args.hybrid_interval < 1:
+        raise ValueError("--hybrid-interval must be positive")
+    if method == "LG" or scheduled:
         from tools.learned_map import LearnedMap
         if args.reloc_after < 1 or args.search != "tiles" or args.topk < 1 or args.lg_kp < MIN_INLIERS or TILE_PX < 16:
             raise ValueError("LG requires --search tiles, positive topk and sufficient features/tile size")
         tiles, _, _ = build_tiles(np.empty((0, 2)), sat_w, sat_h, TILE_PX, TILE_STRIDE_PX)
         learned = LearnedMap(sat_bgr, tiles, TILE_PX, args.lg_kp, MIN_INLIERS)
-    elif method == "SIFT":
+    if method == "SIFT":
         uav_scale = SIFT_UAV_SCALE
         ratio_thresh = 0.75
         det_sat = cv2.SIFT_create(nfeatures=10000)
@@ -441,14 +448,14 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         kp_sat, des_sat = det_sat.detectAndCompute(sat_gray, None)
         matcher_global = cv2.FlannBasedMatcher(dict(algorithm=1, trees=5), dict(checks=50))
         matcher_roi = cv2.BFMatcher(cv2.NORM_L2, crossCheck=False)
-    else:
+    elif local_features:
         uav_scale = ORB_UAV_SCALE
         ratio_thresh = 0.80
         kp_sat, des_sat = detect_grid_orb(sat_clahe)
         det_uav = cv2.ORB_create(nfeatures=1500, scaleFactor=1.2, nlevels=8, fastThreshold=10)
         matcher_global = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
         matcher_roi = matcher_global
-    if learned is None:
+    if local_features:
         sat_pts_all = np.float32([k.pt for k in kp_sat])
         tiles = None
         if args.search == "tiles":
@@ -490,6 +497,10 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
     dir_px  = np.full((N, 2), np.nan)
     modes   = np.empty(N, dtype=object)
     inliers_arr = np.zeros(N, dtype=int)
+    source = np.full(N, "", dtype="<U3")
+    lg_calls = np.zeros(N, dtype=int)
+    orb_calls = np.zeros(N, dtype=int)
+    last_lg = -args.hybrid_interval
     inlier_pts_all = [[] for _ in range(N)]
 
     prev_vo_gray, last_px, last_H, last_dir = None, None, None, None
@@ -563,18 +574,8 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         # --- ADIM E: Olcek Uyumlu + CLAHE + ROI Pencere Tabanli Uydu Eslesmesi + USAC_MAGSAC ---
         sat_px, H_meas, dir_meas, inliers, inlier_pts = None, None, None, 0, []
         H = None
-        if learned is not None and not is_blind:
-            prior = x_kf if use_kalman and kf_init else last_px
-            if prior is None or (fail_streak >= args.reloc_after and (fail_streak - args.reloc_after) % 10 == 0):
-                prior = None
-                n_reloc += 1
-            H, inl, inl_pts = learned.locate(
-                cv2.imread(frame_paths[idx]), HALF_DIAG_F[idx] * 2 / np.hypot(fw, fh),
-                prior, last_dir, args.topk, LOGO_MASK_Y)
-            n_match_calls, n_cand_kp = learned.calls, learned.compared
-            if idx % 25 == 0 or prior is None:
-                print(f"LG frame {idx}: {inl} inliers, {n_match_calls} calls", flush=True)
-        elif not is_blind:
+        calls_before = n_match_calls
+        if local_features and not is_blind:
             uav_h_s, uav_w_s, uav_mask_s = uav_mask_for(sc_i)
             if abs(sc_i - VO_SCALE) < 1e-6:
                 uav_small = vo_gray
@@ -622,7 +623,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                     # ORB'da dusuk inlier sayisinda (15..35) tek tarafli yigilmalarin (ornegin virajda agaclik kenar)
                     # perspektif bukmesiyle merkezi ve heading'i saptirmasini onlemek icin inlier'lar uzerinde
                     # 4-DoF benzerlik (olcek+donme+oteleme) rafinmani uygula
-                    if method == "ORB" and inl < 35:
+                    if method in ("ORB", "HYBRID") and inl < 35:
                         inl_m = mask.ravel().astype(bool)
                         M4, _ = cv2.estimateAffinePartial2D(pu[inl_m], ps[inl_m], method=cv2.RANSAC, ransacReprojThreshold=4.0)
                         if M4 is not None and np.all(np.isfinite(M4)):
@@ -654,7 +655,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 else:
                     # v3 karo aramasi: (1) belirsizlige gore dairesel pencere, (2) komsu karolar 3x3 -> 5x5,
                     # (3) yeniden konumlama: tum haritada tek oylama, en cok oy alan k karoda ayri ayri dogrulama
-                    tracking = pred_center is not None and fail_streak < args.reloc_after
+                    tracking = pred_center is not None and (hybrid or fail_streak < args.reloc_after)
                     if tracking:
                         cx, cy = float(pred_center[0]), float(pred_center[1])
                         sig = (float(np.sqrt(max(np.linalg.eigvalsh(P_kf).max(), 0.0)))
@@ -664,13 +665,13 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                         H, inl, inl_pts = try_match(np.where(circ)[0])
                         if H is not None:
                             roi_hits += 1
-                        else:
+                        elif not hybrid:
                             for ring in (1, 2):
                                 n_expand += 1
                                 H, inl, inl_pts = try_match(ring_indices(tiles, (cx, cy), ring))
                                 if H is not None:
                                     break
-                    if not tracking:
+                    if not tracking and not hybrid:
                         # tahmin yok (ilk kare / kacirilma) ya da reloc_after kare ust uste kayip: yeniden konumlan;
                         # takipteyken bulunamazsa VO/KF koprulemesi devam eder (tum haritaya her karede bakilmaz)
                         n_reloc += 1
@@ -687,6 +688,42 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                                 if cand[0] is not None and cand[1] > best[1]:
                                     best = cand
                             H, inl, inl_pts = best
+
+        if hybrid:
+            orb_calls[idx] = n_match_calls - calls_before
+            if H is not None:
+                xy = cv2.perspectiveTransform(center, H)[0, 0]
+                if not (0 <= xy[0] < sat_w and 0 <= xy[1] < sat_h):
+                    H = None
+                else:
+                    source[idx] = "ORB"
+
+        # A valid local ORB transform takes precedence. Never wait for a
+        # scheduled refresh if initialization or visual motion has failed.
+        if learned is not None and not is_blind and H is None:
+            prior = x_kf if use_kalman and kf_init else last_px
+            if scheduled:
+                global_retry = fail_streak >= 6 * args.reloc_after and fail_streak % (6 * args.reloc_after) == 0
+                due = prior is None or not vo_step_ok or global_retry or idx - last_lg >= args.hybrid_interval
+            else:
+                global_retry = fail_streak >= args.reloc_after and (fail_streak - args.reloc_after) % 10 == 0
+                due = True
+            if due:
+                if prior is None or global_retry:
+                    prior = None
+                    n_reloc += 1
+                old_calls, old_kp = learned.calls, learned.compared
+                H, inl, inl_pts = learned.locate(
+                    cv2.imread(frame_paths[idx]), HALF_DIAG_F[idx] * 2 / np.hypot(fw, fh),
+                    prior, last_dir, args.topk, LOGO_MASK_Y)
+                lg_calls[idx] = learned.calls - old_calls
+                n_match_calls += lg_calls[idx]
+                n_cand_kp += learned.compared - old_kp
+                last_lg = idx
+                if H is not None:
+                    source[idx] = "LG"
+        if learned is not None and idx % 50 == 0:
+            print(f"{method} frame {idx}: {learned.calls} LG comparisons", flush=True)
 
         if H is not None:
             m_pt = cv2.perspectiveTransform(center, H)[0][0]
@@ -772,6 +809,8 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         if last_px is not None:
             out_px[idx] = last_px
             dir_px[idx] = last_dir
+        if mode != "MAP":
+            source[idx] = ""
         modes[idx] = mode
         inliers_arr[idx] = inliers
 
@@ -795,7 +834,8 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 px=out_px, lat=lat, lon=lon, heading=heading,
                 err=err_m, head_err=head_err, modes=modes, inliers=inliers_arr,
                 inlier_pts=inlier_pts_all, fps=N / loop_time, t_sat=t_sat,
-                n_sat_kp=learned.count if learned else len(kp_sat), gated=gated_count, roi_hits=roi_hits, relocks=relock_count,
+                source=source, lg_calls=lg_calls, orb_calls=orb_calls,
+                n_sat_kp=(learned.count if learned else 0) + (len(kp_sat) if local_features else 0), gated=gated_count, roi_hits=roi_hits, relocks=relock_count,
                 match_calls=n_match_calls, cand_kp=n_cand_kp, reloc_calls=n_reloc, expand_calls=n_expand,
                 kidnaps=kidnaps, n_tiles=(len(tiles) if tiles else 0))
 
@@ -881,6 +921,8 @@ else:
     print("Not: Yapay uydu korlugu KAPALI -> Dogal su/agaclik/tarim gecisleri test ediliyor.")
 
 RUN_DEFS = {
+    "sparse_kf": ("Periodic LG + VO + KF", dict(method="SPARSE", blind_range=BLIND_RANGE, use_kalman=True)),
+    "hybrid_kf": ("ORB + LG + VO + KF", dict(method="HYBRID", blind_range=BLIND_RANGE, use_kalman=True)),
     "lg": ("ALIKED + LightGlue + VO", dict(method="LG")),
     "lg_kf": ("ALIKED + LightGlue + VO + KF", dict(method="LG", blind_range=BLIND_RANGE, use_kalman=True)),
     "sift":    ("SIFT (+VO yedek)",    dict(method="SIFT")),
@@ -933,6 +975,10 @@ summary.to_csv(OUT_SUMMARY, index=False)
 per_frame = {"frame": np.arange(N), "gt_lat": gt_lat, "gt_lon": gt_lon, "gt_heading_deg": gt_heading}
 for tag in RUNS:
     r = results[tag]
+    if tag in ("hybrid_kf", "sparse_kf"):
+        per_frame[f"{tag}_source"] = r["source"]
+        per_frame[f"{tag}_lg_calls"] = r["lg_calls"]
+        per_frame[f"{tag}_orb_calls"] = r["orb_calls"]
     per_frame.update({
         f"{tag}_mode": r["modes"], f"{tag}_inliers": r["inliers"],
         f"{tag}_lat": r["lat"], f"{tag}_lon": r["lon"], f"{tag}_err_m": r["err"],
@@ -949,7 +995,7 @@ ax1 = fig.add_subplot(gs[:, 0]); ax2 = fig.add_subplot(gs[0, 1]); ax3 = fig.add_
 
 ax1.imshow(sat_rgb)
 ax1.plot(gt_px[:, 0], gt_px[:, 1], color="white", linewidth=2.5, linestyle="--", label="Gercek Rota (UE5 GT)")
-COLORS = {"lg": "teal", "lg_kf": "purple", "sift": "green", "orb": "orange", "sift_kf": "blue", "orb_kf": "magenta"}
+COLORS = {"sparse_kf": "brown", "hybrid_kf": "navy", "lg": "teal", "lg_kf": "purple", "sift": "green", "orb": "orange", "sift_kf": "blue", "orb_kf": "magenta"}
 for k in RUNS:
     p = results[k]["px"]
     ax1.plot(p[:, 0], p[:, 1], color=COLORS[k], linewidth=1.4, label=RUN_DEFS[k][0])
@@ -980,7 +1026,7 @@ plt.close(fig)
 # =====================================================================
 # 6. Demo videosu (ayri gecis -> FPS olcumunu etkilemez)
 # =====================================================================
-VID_KEY = next((k for k in ("sift_kf", "orb_kf", "lg_kf") if k in results), None)
+VID_KEY = next((k for k in ("sift_kf", "orb_kf", "lg_kf", "hybrid_kf", "sparse_kf") if k in results), None)
 if not args.video or VID_KEY is None:
     print(f"\nTamamlandi!\n- Grafik : {OUT_IMG}\n- Kare CSV: {OUT_CSV}\n- Ozet   : {OUT_SUMMARY}")
     raise SystemExit(0)
