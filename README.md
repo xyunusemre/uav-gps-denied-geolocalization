@@ -174,3 +174,5 @@ Bu depo, GPS'in olmadığı ya da karıştırıldığı durumlarda bir İHA'nın
 [Step I](results/step_i/README.md) compares the hybrid ORB path and periodic LightGlue with the full-rate Esri baseline.
 
 [Step M](results/step_m/README.md) documents automatic ORB / LightGlue selection (--runs auto_kf --search tiles) on campus and Sapanca.
+
+[Step N](results/step_n/README.md) profiles auto_kf and compares optional CUDA Hamming and optical flow kernels. Use --cuda-vision split --reuse-color --profile with --runs auto_kf --search tiles.

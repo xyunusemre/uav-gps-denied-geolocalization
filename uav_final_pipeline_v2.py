@@ -61,6 +61,10 @@ parser.add_argument("--hybrid-interval", type=int, default=3,
 parser.add_argument("--lg-kp", type=int, default=1024, help="ALIKED keypoints per image")
 parser.add_argument("--video", action="store_true", help="Demo videosu da uret (yavas)")
 parser.add_argument("--limit", type=int, default=0, help="Yalnizca ilk N kareyi kullan (hizli deneme icin)")
+parser.add_argument("--profile", action="store_true", help="Record frame stage timings in milliseconds")
+parser.add_argument("--cuda-vision", choices=["off", "orb", "flow", "both", "split"], default="off",
+                    help="CUDA Hamming matching and/or sparse LK for auto_kf")
+parser.add_argument("--reuse-color", action="store_true", help="Reuse preloaded BGR frames in auto_kf")
 args, _ = parser.parse_known_args()
 RUNS = [r.strip() for r in args.runs.split(",") if r.strip()]
 
@@ -335,8 +339,11 @@ if args.limit > 0:
 frame_paths = frame_paths[:N]
 gt_df = gt_df.iloc[:N]
 
-frames_gray = [cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2GRAY) for p in frame_paths]
-fh0, fw0 = frames_gray[0].shape
+if (args.cuda_vision != "off" or args.reuse_color) and RUNS != ["auto_kf"]:
+    parser.error("Accelerated runs require --runs auto_kf")
+frames = [cv2.imread(p) if args.reuse_color else cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2GRAY)
+          for p in frame_paths]
+fh0, fw0 = frames[0].shape[:2]
 
 # --- v2: olcek on bilgisi irtifa + gorus acisindan (GT kullanilmaz) ---
 MAP_GSD = float(np.hypot(Ta, Td))                                   # m/px (harita)
@@ -427,6 +434,8 @@ if (gt_px[:, 0].min() < 0 or gt_px[:, 1].min() < 0 or
 # 3. Konumlandirma dongusu (Adim C + D + E)
 # =====================================================================
 def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
+    if args.profile and method != "AUTO":
+        raise ValueError("--profile is for auto_kf")
     t_sat = time.perf_counter()
     vo_scale = 0.5 if method == 'ADAPTIVE' else VO_SCALE
     learned = None
@@ -472,6 +481,11 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         tiles = None
         if args.search == "tiles":
             tiles, n_tx, n_ty = build_tiles(sat_pts_all, sat_w, sat_h, TILE_PX, TILE_STRIDE_PX)
+    cuda_orb = args.cuda_vision in ("orb", "both", "split")
+    cuda_flow = args.cuda_vision in ("flow", "both", "split")
+    if cuda_orb or cuda_flow:
+        from tools.vision_cuda import VisionCUDA
+        vision = VisionCUDA(des_sat)
     t_sat = time.perf_counter() - t_sat   # cevrimdisi on-isleme (FPS'e dahil degil)
 
     # Olceklenmis kare maskeleri (Cesium / Google Maps filigranini maskele); olcek kare basina degisebilir
@@ -520,9 +534,22 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
     n_match_calls, n_cand_kp, n_reloc, n_expand = 0, 0, 0, 0
     fail_streak = 0                       # ust uste basarisiz harita eslesmesi (kor bolge sayilmaz)
     kidnaps = []
+    stages = ("prepare", "corners", "flow", "motion", "orb_extract", "orb_match", "orb_verify", "routing", "decode", "lg", "fusion")
+    times = {name: np.zeros(N) for name in stages}
+
+    def measured(stage, func, *pos, **kw):
+        if not args.profile:
+            return func(*pos, **kw)
+        start = time.perf_counter()
+        result = func(*pos, **kw)
+        times[stage][idx] += (time.perf_counter()-start)*1000
+        return result
+
     t0 = time.perf_counter()
 
-    for idx, frame_gray in enumerate(frames_gray):
+    for idx, frame in enumerate(frames):
+        frame_start = time.perf_counter()
+        frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if args.reuse_color else frame
         fh, fw = frame_gray.shape
         center = np.array([[[fw / 2.0, fh / 2.0]]], dtype=np.float32)
         probe = np.array([[[fw / 2.0, fh / 2.0 - HEADING_PROBE_PX]]], dtype=np.float32)
@@ -548,19 +575,24 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 vo_scale = target_scale
                 vo_h_s, vo_w_s, vo_mask_s, vo_logo_y, S_vo_to_full, S_full_to_vo = motion_config(vo_scale)
                 if prev_vo_gray is not None:
-                    prev_vo_gray = cv2.resize(frames_gray[idx-1], (vo_w_s, vo_h_s), interpolation=cv2.INTER_AREA)
+                    old_frame = cv2.cvtColor(frames[idx-1], cv2.COLOR_BGR2GRAY) if args.reuse_color else frames[idx-1]
+                    prev_vo_gray = cv2.resize(old_frame, (vo_w_s, vo_h_s), interpolation=cv2.INTER_AREA)
         vo_gray = frame_gray if abs(vo_scale - 1.0) < 1e-6 else cv2.resize(frame_gray, (vo_w_s, vo_h_s), interpolation=cv2.INTER_AREA)
 
+        motion_start = time.perf_counter()
         track_count = 0
         def compute_vo_step():
             nonlocal track_count
             if prev_vo_gray is None or last_H is None:
                 return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
-            p0 = cv2.goodFeaturesToTrack(prev_vo_gray, maxCorners=350, qualityLevel=0.01, minDistance=20, mask=vo_mask_s)
+            p0 = measured("corners", cv2.goodFeaturesToTrack, prev_vo_gray, maxCorners=350, qualityLevel=0.01, minDistance=20, mask=vo_mask_s)
             if p0 is None or len(p0) < 8:
                 return False, np.zeros(2, dtype=np.float64), last_H, last_px, last_dir
-            p1, st, _ = cv2.calcOpticalFlowPyrLK(prev_vo_gray, vo_gray, p0, None, winSize=(21, 21), maxLevel=3)
-            pb, stb, _ = cv2.calcOpticalFlowPyrLK(vo_gray, prev_vo_gray, p1, None, winSize=(21, 21), maxLevel=3)
+            if cuda_flow and (args.cuda_vision != "split" or vo_scale == 1.0):
+                p1, st, pb, stb = measured("flow", vision.flow, prev_vo_gray, vo_gray, p0)
+            else:
+                p1, st, _ = measured("flow", cv2.calcOpticalFlowPyrLK, prev_vo_gray, vo_gray, p0, None, winSize=(21, 21), maxLevel=3)
+                pb, stb, _ = measured("flow", cv2.calcOpticalFlowPyrLK, vo_gray, prev_vo_gray, p1, None, winSize=(21, 21), maxLevel=3)
             fb_err = np.linalg.norm(p0 - pb, axis=2).ravel()
             good_tr = (st.ravel() == 1) & (stb.ravel() == 1) & (fb_err < 1.0) & (p1[:, :, 1].ravel() < vo_logo_y)
             track_count = int(good_tr.sum())
@@ -606,6 +638,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
         # --- ADIM E: Olcek Uyumlu + CLAHE + ROI Pencere Tabanli Uydu Eslesmesi + USAC_MAGSAC ---
         sat_px, H_meas, dir_meas, inliers, inlier_pts = None, None, None, 0, []
         H = None
+        orb_start = time.perf_counter()
         calls_before = n_match_calls
         orb_attempt = local_features and not is_blind and (not auto or router.try_orb(idx))
         if orb_attempt:
@@ -616,6 +649,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 uav_small = cv2.resize(frame_gray, (uav_w_s, uav_h_s), interpolation=cv2.INTER_AREA)
             uav_in = uav_small if method == "SIFT" else clahe.apply(uav_small)
             kp_uav, des_uav = det_uav.detectAndCompute(uav_in, uav_mask_s)
+            times["orb_extract"][idx] = (time.perf_counter()-orb_start)*1000
 
             if des_uav is not None and len(kp_uav) >= 10:
                 uav_pts_full = np.float32([k.pt for k in kp_uav]) / sc_i
@@ -624,14 +658,21 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 def match_good(sub_idx):
                     """Oran testinden gecen eslesmeler; sub_idx None ise tum harita."""
                     nonlocal n_match_calls, n_cand_kp
+                    if cuda_orb:
+                        size = len(des_sat) if sub_idx is None else len(sub_idx)
+                        if size < MIN_INLIERS:
+                            return []
+                        n_match_calls += 1
+                        n_cand_kp += size
+                        return measured("orb_match", vision.match, des_uav, sub_idx, ratio_thresh)
                     if sub_idx is None:
                         n_match_calls += 1; n_cand_kp += len(des_sat)
-                        matches = matcher_global.knnMatch(des_uav, des_sat, k=2)
+                        matches = measured("orb_match", matcher_global.knnMatch, des_uav, des_sat, k=2)
                     else:
                         if len(sub_idx) < MIN_INLIERS:
                             return []
                         n_match_calls += 1; n_cand_kp += len(sub_idx)
-                        matches = matcher_roi.knnMatch(des_uav, des_sat[sub_idx], k=2)
+                        matches = measured("orb_match", matcher_roi.knnMatch, des_uav, des_sat[sub_idx], k=2)
                     good = [m[0] for m in matches if len(m) == 2 and m[0].distance < ratio_thresh * m[1].distance]
                     if sub_idx is not None:
                         good = [(m.queryIdx, int(sub_idx[m.trainIdx])) for m in good]
@@ -647,7 +688,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                     t_idx = [g[1] for g in good]
                     pu = uav_pts_full[q_idx].reshape(-1, 1, 2)
                     ps = sat_pts_all[t_idx].reshape(-1, 1, 2)
-                    H, mask = cv2.findHomography(pu, ps, cv2.USAC_MAGSAC, 5.0)
+                    H, mask = measured("orb_verify", cv2.findHomography, pu, ps, cv2.USAC_MAGSAC, 5.0)
                     if not is_valid_homography(H, det_lo_i, det_hi_i) or mask is None:
                         return None, 0, []
                     inl = int(mask.sum())
@@ -757,8 +798,9 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                     prior = None
                     n_reloc += 1
                 old_calls, old_kp = learned.calls, learned.compared
-                H, inl, inl_pts = learned.locate(
-                    cv2.imread(frame_paths[idx]), HALF_DIAG_F[idx] * 2 / np.hypot(fw, fh),
+                image = frame if args.reuse_color else measured("decode", cv2.imread, frame_paths[idx])
+                H, inl, inl_pts = measured("lg", learned.locate,
+                    image, HALF_DIAG_F[idx] * 2 / np.hypot(fw, fh),
                     prior, last_dir, args.topk, LOGO_MASK_Y, guided=guided)
                 lg_calls[idx] = learned.calls - old_calls
                 n_match_calls += lg_calls[idx]
@@ -766,6 +808,7 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
                 last_lg = idx
                 if H is not None:
                     source[idx] = "LG"
+        fusion_start = time.perf_counter()
         if learned is not None and idx % 50 == 0:
             print(f"{method} frame {idx}: {learned.calls} LG comparisons", flush=True)
 
@@ -861,8 +904,18 @@ def run_pipeline(method="SIFT", blind_range=None, use_kalman=False):
             router.observe(idx, source[idx], orb_attempt, searches[idx] != "skip")
         modes[idx] = mode
         inliers_arr[idx] = inliers
+        if args.profile:
+            times["prepare"][idx] = (motion_start-frame_start)*1000
+            times["motion"][idx] = (orb_start-motion_start)*1000 - times["corners"][idx] - times["flow"][idx]
+            times["routing"][idx] = (fusion_start-orb_start)*1000 - sum(times[k][idx] for k in stages[4:10])
+            times["fusion"][idx] = (time.perf_counter()-fusion_start)*1000
 
     loop_time = time.perf_counter() - t0
+    if args.profile:
+        profile = pd.DataFrame(times)
+        profile["total"] = profile.sum(axis=1)
+        profile.to_csv(os.path.join(OUT_DIR, method.lower()+"_ms.csv"), index_label="frame")
+        print("Mean ms/frame", profile.mean().round(3).to_dict(), flush=True)
 
     # --- Son-isleme (FPS disi): piksel -> UTM -> Enlem/Boylam, hata ve heading ---
     ux, uy = px_to_utm(out_px[:, 0], out_px[:, 1])
