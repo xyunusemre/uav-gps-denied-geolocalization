@@ -172,3 +172,5 @@ Bu depo, GPS'in olmadığı ya da karıştırıldığı durumlarda bir İHA'nın
 [Step H](results/step_h/README.md) documents the optional ALIKED + LightGlue tile matcher, setup, and 599-frame Esri benchmark without labelled pose input to the matcher.
 
 [Step I](results/step_i/README.md) compares the hybrid ORB path and periodic LightGlue with the full-rate Esri baseline.
+
+[Step M](results/step_m/README.md) documents automatic ORB / LightGlue selection (--runs auto_kf --search tiles) on campus and Sapanca.
