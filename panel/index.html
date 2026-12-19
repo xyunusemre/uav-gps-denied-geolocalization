@@ -3,18 +3,21 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eff3f6;color:#162b3f;font:15px/1.45 "Segoe UI",sans-serif}header{background:#10283d;color:white}main,.bar{width:min(1220px,94%);margin:auto}.bar,.row,.nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.bar{padding:16px 0}.bar b{font-size:20px}.grow{flex:1}.tag,small,label{font-size:13px;font-weight:600}.tag{border-radius:5px;background:#e3f5ef;color:#086550;padding:5px 10px}header small{color:#bcd1dc}button,select,a{font:inherit;cursor:pointer;border-radius:8px;padding:10px 14px;border:1px solid #cbd7df;background:white;color:#15374a;text-decoration:none}button:hover,a:hover{background:#ddf6f0}button.cta{background:#087663;color:white;border:none;font-weight:650}header .cta{background:#66e3c2;color:#0d2b39}button:disabled{opacity:.4}h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.6px}h2{font-size:18px}h3{font-size:16px}main{padding:25px 0 60px}.nav{margin:16px 0;align-items:end}.nav label{flex:1;min-width:220px}select{display:block;margin-top:4px;width:100%;font-size:14px}.card,dialog{border-radius:14px;background:white;border:1px solid #dbe3eb;padding:18px;box-shadow:0 2px 3px #1231}section{margin:16px 0}.numbers{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.numbers b{display:block;font-size:26px;font-weight:650;letter-spacing:-.6px;font-variant-numeric:tabular-nums}.numbers small,.muted{color:#54697b}#assessment{border-left:4px solid #0a8b78;background:#f9fffc}#assessment.warn{border-color:#c87521;background:#fff9ee}#assessment p{margin-top:4px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.view{position:relative;overflow:hidden;background:#10283d;border-radius:9px;aspect-ratio:16/9}.view img{width:100%;height:100%;object-fit:contain;display:block}.view span{position:absolute;top:10px;left:10px;padding:5px 10px;background:#071f31df;color:white;font-size:12px;border-radius:5px}.dot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:14px;height:14px;border:2px solid white;border-radius:50%;background:#12bcec;box-shadow:0 0 0 2px #142f42aa}#est{background:#f59626;border-radius:2px}.row button{padding:7px 12px}input{accent-color:#077c70;min-width:80px}#frame{font-variant-numeric:tabular-nums}#graph{display:block;width:100%;height:138px;cursor:crosshair}#readout{margin-top:10px;font-weight:600}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:10px 12px;border-bottom:1px solid #e7edf2}th{font-size:13px;color:#526476}th:first-child,td:first-child{text-align:left}td button{border:none;background:transparent;padding:0;color:#056a60}tr.active{background:#e7f7f3}.scroll{overflow:auto}dialog{width:min(510px,95%);color:inherit}dialog::backdrop{background:#0b1d31a8}dialog label{display:block;margin:14px 0}details{margin-top:14px}summary{cursor:pointer;font-weight:650}details p{margin:10px 0}#job{background:#fff3d9;padding:12px;border-radius:10px}#job[hidden]{display:none}.stage{display:grid;grid-template-columns:190px 1fr 85px;align-items:center;gap:10px;margin:9px 0}.stage i{height:10px;background:#168779;border-radius:4px}.stage b{text-align:right;font-size:14px}#note{font-size:13px;margin-top:7px}.legend{font-size:13px;color:#465e72}.green{color:#027464}.gold{color:#9b5e04}.red{color:#ac3740}@media(max-width:780px){.numbers{grid-template-columns:repeat(2,1fr)}.pair{grid-template-columns:1fr}.bar small{display:none}.card{padding:12px}.stage{grid-template-columns:135px 1fr 70px}body{font-size:14px}h1{font-size:22px}}
 </style>
-<header><div class="bar"><svg width="35" height="35" viewBox="0 0 40 40" fill="none" stroke="#64ddc1" stroke-width="2.3"><circle cx="20" cy="20" r="15"/><path d="M20 0v9M20 31v9M0 20h9M31 20h9M14 26l6-15 6 15-6-3z"/></svg><b>Uçuş Analizi</b><small>Görsel konum laboratuvarı</small><div class="grow"></div><small>● Yerel çalışma</small><button class="cta" id="new">＋ Yeni test</button></div></header>
+<header><div class="bar"><svg width="35" height="35" viewBox="0 0 40 40" fill="none" stroke="#64ddc1" stroke-width="2.3"><circle cx="20" cy="20" r="15"/><path d="M20 0v9M20 31v9M0 20h9M31 20h9M14 26l6-15 6 15-6-3z"/></svg><b>Uçuş Analizi</b><small>Görsel konum laboratuvarı</small><div class="grow"></div><small id="env">● Yerel çalışma</small><button class="cta" id="new">＋ Yeni test</button></div></header>
 <main>
 <div class="row"><h1>Konum kestirimi</h1><span class="tag" id="type"></span></div>
 <div class="nav"><label>Uçuş ve harita<select id="route"></select></label><label style="flex:1.5">Deney kaydı<select id="record"></select></label><a href="#compare">Karşılaştır</a><a id="csv" download="kareler.csv">CSV indir ↓</a></div>
 <div id="job" hidden></div>
 <section class="numbers" id="numbers"></section>
 <section id="assessment" class="card"></section>
-<section class="card"><div class="row"><h2>Kare inceleme</h2><div class="grow"></div><label id="alignWrap"><input type="checkbox" id="align" style="min-width:0"> Haritayı kamera yönüne çevir</label><div class="legend">🔵 Referans &nbsp; 🟧 Tahmin</div></div>
+<section class="card"><div class="row"><h2>Kare inceleme</h2><div class="grow"></div><label id="rawWrap" hidden><input type="checkbox" id="raw" checked style="min-width:0"> Ham eğik kare</label><label id="alignWrap"><input type="checkbox" id="align" style="min-width:0"> Haritayı kamera yönüne çevir</label><div class="legend">🔵 Referans &nbsp; 🟧 Tahmin</div></div>
 <div class="pair"><div class="view"><img id="camera" alt="Kamera görüntüsü"><span id="camLabel"></span></div><div class="view"><img id="sat" alt="Uydu kesiti"><i class="dot"></i><i class="dot" id="est" hidden></i><span id="mapLabel"></span></div></div>
 <div class="row"><button id="play">Oynat</button><button id="prev" aria-label="Önceki kare">←</button><input id="slide" class="grow" type="range" min="0" value="0" aria-label="Kare"><button id="next" aria-label="Sonraki kare">→</button><b id="frame"></b><button id="worst">En yüksek hata</button></div>
 <p id="readout"></p><p class="muted" id="note"></p>
 </section>
+<section class="card" id="diag" hidden><h2>Tanı · neden konum bulunamadı?</h2><p class="muted" id="diagNote"></p>
+<div class="scroll"><table><thead><tr><th>Deney</th><th>Arama</th><th>Bilgi</th><th>Sonuç</th><th>Not</th></tr></thead><tbody id="diagRows"></tbody></table></div>
+<div class="pair" id="diagImgs"></div></section>
 <section class="card"><div class="row"><h2>Kare bazında hata</h2><div class="grow"></div><small class="green">Harita kilidi</small><small class="gold">Hareket takibi</small><small class="red">Konum yok</small></div>
 <canvas id="graph"></canvas><small class="muted">Bir kareye gitmek için grafiğe tıkla. Alt şerit konumun kaynağını gösterir.</small></section>
 <section class="card" id="compare"><h2>Aynı veri setindeki deneyler</h2><p class="muted">Kaydı açmak için yöntem adına tıkla. Kısa ve tam koşuların sonuçları farklı olabilir.</p>
@@ -38,11 +41,16 @@ const $=id=>document.getElementById(id),fmt=(x,n=2)=>x==null?'—':x.toLocaleStr
 let db,data,stats,selected,idx=0,version=0,watch=false
 const labels={MAP:'Harita kilidi',VO:'Hareket takibi',LOST:'Konum yok'},colors={MAP:'#09826d',VO:'#e59924',LOST:'#cb5860'}
 function options(el,items){el.replaceChildren(...Object.entries(items).map(([v,t])=>new Option(t,v)))}
+function V(r){return (db.views||{})[r]||{kind:r.startsWith('dji')?'nadir':'sim',w:r.startsWith('dji')?160:300,video:'dji0021'}}
+function grouped(el){if(!db.groups)return options(el,db.routes);el.replaceChildren(...Object.entries(db.groups).map(([g,keys])=>{const o=document.createElement('optgroup');o.label=g;keys.forEach(k=>o.append(new Option(db.routes[k],k)));return o}))}
+const VIDEO_TEXT={dji0021:'DJI 0021 · 70 mm tele kamera, dik aşağı (−90°), 58–89 m, yaklaşık 23 sn. Karelerin yerde kapladığı alan 26–40 m genişliğinde.',
+ dji0022_ipm:'DJI 0022 · 70 mm tele kamera, −23,3° eğik, 78–89 m. Kareler barometrik irtifa, gimbal açısı ve pusula yönüyle yer düzlemine izdüşürüldü (GPS kullanılmadı). Kare merkezi aracın altındaki nokta.',
+ dji0018_ipm:'DJI 0018 · 70 mm tele kamera, −18° ile −26° arası eğik, 39–46 m. Kareler barometrik irtifa, gimbal açısı ve pusula yönüyle yer düzlemine izdüşürüldü (GPS kullanılmadı). Kare merkezi aracın altındaki nokta.'}
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Panel':token},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok)throw Error(j.error||'Sunucu hatası');return j}
 function calc(d){let a=d.frames,n=a.length,b=a.filter(f=>f.err!=null).map(f=>f.err),map=a.filter(f=>f.mode==='MAP').length,vo=a.filter(f=>f.mode==='VO').length
 return {n,map,vo,lost:n-map-vo,rate:fmt(100*map/n,1)+'%',avg:b.length?b.reduce((x,y)=>x+y,0)/b.length:null,max:b.length?Math.max(...b):null,over:b.filter(v=>v>5).length}}
 async function init(route='dji_esri',pick){
- db=await api('/catalog');options($('route'),db.routes);options($('ds'),db.routes);options($('method'),db.methods);options($('profile'),db.profiles);$('route').value=route;await listing(pick)}
+ db=await api('/catalog');grouped($('route'));grouped($('ds'));options($('method'),db.methods);options($('profile'),db.profiles);$('route').value=route;await listing(pick)}
 async function listing(pick){
  pause()
  const v=++version,route=$('route').value,items=db.items.filter(i=>i.route===route)
@@ -68,40 +76,50 @@ function show(){
  pause()
  selected=db.items.find(i=>i.id===$('record').value);data=selected.report;stats=calc(data)
  document.querySelectorAll('tbody tr').forEach(tr=>tr.classList.toggle('active',tr.id==='r'+selected.id))
- const s=stats,real=selected.route.startsWith('dji')
+ const s=stats,real=selected.route.startsWith('dji'),vw=V(selected.route)
  $('type').textContent=real?'Gerçek uçuş · DJI Air 3S':'Sentetik uçuş · Simülasyon'
  $('csv').href='/csv?id='+selected.id
  $('numbers').innerHTML=[['İşlem hızı',fmt(data.fps)+' FPS'],['Ortalama hata',s.avg==null?'—':fmt(s.avg)+' m'],['Harita kilidi',s.rate],['Hareket takibi',s.vo+' kare'],['Konum yok',s.lost+' / '+s.n]].map(([t,x])=>'<div class="card"><small>'+t+'</small><b>'+x+'</b></div>').join('')
  const verdict=s.avg==null?'Konum üretilemedi':s.lost?'Kısmi sonuç':s.over?'Konum hatası bazı karelerde 5 m üzerinde':'Konum üretildi · Tüm hatalar 5 m veya altında'
  $('assessment').classList.toggle('warn',s.lost>0||s.over>0)
  $('assessment').innerHTML='<h3>'+verdict+'</h3><p>'+(s.avg==null?'Bu koşuda haritaya kilitlenilemedi. Hata hesaplanamaz. Aşağıdaki mavi nokta sadece referansı gösterir.':s.map+' karede harita ölçümü kabul edildi. '+s.over+' karede hata 5 metreyi geçti. En büyük hata '+fmt(s.max)+' m. '+(data.fps>=15?'Ortalama 15 FPS hedefine ulaşıldı.':'Ortalama 15 FPS hedefinin altında kaldı.'))+'</p>'
- $('camLabel').textContent=real?'DJI 0021 · Gerçek kare':'Simülatör · Kamera'
+ $('camLabel').textContent=real?(vw.kind==='ipm'?'Gerçek kare':'DJI 0021 · Gerçek kare'):'Simülatör · Kamera'
  $('mapLabel').textContent=db.routes[selected.route].split(' · ')[1]+' · Kuzey yukarı'
- $('note').textContent=(real?'Mavi nokta DJI GPS kaydıdır. 579 video karesinden her beşincisi seçildi. ':'Mavi nokta simülatör konumudur. ')+'Harita referansa göre ortalandı. Yön ve ölçek farklı olabilir. Yön ayarı sadece karşılaştırma görünümünü değiştirir.'
+ $('note').textContent=(real?'Mavi nokta DJI GPS kaydıdır (yalnız değerlendirme). Her beşinci video karesi seçildi. ':'Mavi nokta simülatör konumudur. ')+(vw.kind==='ipm'?'Eğik kamera önü gördüğü için görüntülenen alan aracın 70–250 m ilerisindedir; harita kesiti bu yüzden geniş tutuldu. ':'')+'Harita referansa göre ortalandı. Bu merkezleme algoritma başarısı değildir. Yön ayarı sadece görünümü değiştirir.'
  const streak=data.frames.reduce((a,f)=>{a.len=f.mode==='VO'?a.len+1:0;a.max=Math.max(a.len,a.max);return a},{len:0,max:0})
  const txt=document.createElement('p')
  txt.textContent=s.avg==null?'İlk geçerli eşleşme elde edilmeden hareket takibi tek başına enlem ve boylam üretemez.':('En uzun kesintisiz hareket takibi '+streak.max+' kare. '+(streak.max>30?'Bu aralıkta yeni harita ölçümü gelmedi. Hatanın nasıl değiştiğini grafikten incele.':''))
- if(real)txt.textContent+=' DJI 0021 yaklaşık 23 saniyelik bir saha kaydı. Sonuç yalnızca bu çekim için geçerli.'
+ if(real)txt.textContent+=' '+(VIDEO_TEXT[vw.video]||'')+' Sonuç yalnızca bu çekim için geçerli.'
  if(s.n<=30)txt.textContent+=' Kısa kontrol koşusu. Hız ve doğruluk için tam uçuşu seç.'
  $('assessment').append(txt)
  $('slide').max=s.n-1;$('worst').disabled=s.avg==null
  const names={prepare:'Hazırlık',corners:'Köşeler',flow:'Optik akış',motion:'Hareket',orb_extract:'ORB özellik çıkarımı',orb_match:'ORB eşleştirme',orb_verify:'Geometri',routing:'Yöntem seçimi',decode:'Görüntü okuma',lg:'ALIKED + LightGlue',fusion:'Birleştirme'}
  const stages=Object.entries(data.stages).sort((a,b)=>b[1]-a[1]);$('timing').hidden=!stages.length
  $('bars').innerHTML=stages.map(([k,x])=>'<div class="stage"><span>'+names[k]+'</span><i style="width:'+100*x/stages[0][1]+'%"></i><b>'+fmt(x)+'</b></div>').join('')
+ $('rawWrap').hidden=vw.kind!=='ipm'
+ diag(selected.route).catch(()=>{$('diag').hidden=true})
  move(0)}
-$('align').onchange=()=>move(idx)
+async function diag(route){
+ const box=$('diag');box.hidden=!route.startsWith('dji');if(box.hidden)return
+ const d=await api('/diag?route='+route)
+ $('diagNote').textContent='Doğru konumu kullanan satırlar "tanı" olarak işaretli: yalnız sorunun nerede olduğunu anlamak için. İlk konum testi "global" aramadır. Kaynak: results/step_o.'
+ $('diagRows').replaceChildren(...d.rows.map(r=>{const tr=document.createElement('tr');[r.deney,r.arama,r.bilgi,r.sonuc,r.not].forEach(t=>{const td=document.createElement('td');td.textContent=t||'—';td.style.textAlign='left';td.style.whiteSpace='normal';tr.append(td)});return tr}))
+ if(!d.rows.length)$('diagRows').innerHTML='<tr><td colspan="5">Bu rota için tanı kaydı yok.</td></tr>'
+ $('diagImgs').replaceChildren(...d.images.map(n=>{const v=document.createElement('div');v.className='view';v.style.aspectRatio='auto';const im=document.createElement('img');im.src='/diagimg?name='+encodeURIComponent(n);im.alt=n;const sp=document.createElement('span');sp.textContent=n.replace('.jpg','').replaceAll('_',' ');v.append(im,sp);return v}))}
+$('align').onchange=()=>move(idx);$('raw').onchange=()=>move(idx)
 function move(i){
  idx=Math.min(stats.n-1,Math.max(0,i));$('slide').value=idx;$('frame').textContent='Kare '+idx+' / '+(stats.n-1)
  const f=data.frames[idx],query='?id='+selected.id+'&i='+idx
- $('camera').src='/photo'+query;$('sat').src='/sat'+query
- $('readout').textContent=[labels[f.mode],f.src||'',selected.route.startsWith('dji')?'Video karesi '+idx*5+' · '+fmt(idx/5,1)+' sn':'',f.err==null?'Hata ölçülemedi':'Hata '+fmt(f.err)+' m',f.lat==null?'':'Tahmin '+fmt(f.lat,6)+'° / '+fmt(f.lon,6)+'°',f.heading==null?'':'Yön '+fmt(f.heading,1)+'°'].filter(Boolean).join('  ·  ')
- const width=selected.route.startsWith('dji')?160:300, east=(f.lon-f.glon)*111320*Math.cos(f.glat*Math.PI/180),north=(f.lat-f.glat)*111132
+ const vw=V(selected.route)
+ $('camera').src='/photo'+query+(vw.kind==='ipm'&&$('raw').checked?'&kind=orig':'');$('sat').src='/sat'+query
+ $('readout').textContent=[labels[f.mode],f.src||'',selected.route.startsWith('dji')?'Video karesi '+(f.vf!=null?f.vf:idx*5)+' · '+fmt((f.vf!=null?f.vf:idx*5)/25,1)+' sn':'',f.err==null?'Hata ölçülemedi':'Hata '+fmt(f.err)+' m',f.lat==null?'':'Tahmin '+fmt(f.lat,6)+'° / '+fmt(f.lon,6)+'°',f.heading==null?'':'Yön '+fmt(f.heading,1)+'°'].filter(Boolean).join('  ·  ')
+ const width=vw.w, east=(f.lon-f.glon)*111320*Math.cos(f.glat*Math.PI/180),north=(f.lat-f.glat)*111132
  const real=selected.route.startsWith('dji')
  $('alignWrap').hidden=!real
- const angle=real&&$('align').checked?69.2:0, rad=angle*Math.PI/180
- $('sat').style.transform=angle?'rotate(-69.2deg) scale(2.06)':''
- $('mapLabel').textContent=db.routes[selected.route].split(' · ')[1]+(angle?' · DJI yönü 69,2° · yakınlaştırıldı':' · Kuzey yukarı')
- const x=50+(east*Math.cos(rad)-north*Math.sin(rad))*100/width*(angle?2.06:1),y=50-(north*Math.cos(rad)+east*Math.sin(rad))*100/(width*9/16)*(angle?2.06:1)
+ const angle=real&&$('align').checked&&f.gh!=null?f.gh:0, rad=angle*Math.PI/180, zoom=angle&&vw.kind==='nadir'?2.06:1
+ $('sat').style.transform=angle?'rotate('+(-angle)+'deg) scale('+zoom+')':''
+ $('mapLabel').textContent=db.routes[selected.route].split(' · ')[1]+(angle?' · kamera yönü '+fmt(angle,1)+'° (pusula)'+(zoom>1?' · yakınlaştırıldı':''):' · Kuzey yukarı')
+ const x=50+(east*Math.cos(rad)-north*Math.sin(rad))*100/width*zoom,y=50-(north*Math.cos(rad)+east*Math.sin(rad))*100/(width*9/16)*zoom
  $('est').hidden=f.lat==null||x<0||x>100||y<0||y>100;$('est').style.left=x+'%';$('est').style.top=y+'%'
  if(f.lat!=null&&$('est').hidden)$('readout').textContent+=' · Tahmin kesit dışında'
  draw()}
@@ -120,7 +138,8 @@ $('graph').onclick=e=>move(Math.floor((e.offsetX-40)*stats.n/($('graph').clientW
 $('slide').oninput=e=>move(+e.target.value);$('prev').onclick=()=>move(idx-1);$('next').onclick=()=>move(idx+1);$('worst').onclick=()=>move(data.frames.findIndex(f=>f.err===stats.max))
 $('route').onchange=()=>listing();$('record').onchange=show;window.onresize=draw
 function help(){const auto=$('method').value==='auto_kf';$('acc').hidden=!auto
- $('help').textContent=($('ds').value.startsWith('dji')?'DJI 0021 · 116 kare. İrtifa telemetriden alınır. Kilit bulunamazsa tam arama uzun sürebilir. ':'Sentetik uçuş. ')+(auto?'Otomatik seçimde ORB ve LightGlue kullanılır.':'Seçili yöntem tek başına denenir.')}
+ const vw=V($('ds').value)
+ $('help').textContent=($('ds').value.startsWith('dji')?(vw.kind==='ipm'?'Eğik video, yer düzlemine izdüşürülmüş kareler. Ölçek tuvalden gelir. ':'DJI 0021 · 116 kare. İrtifa telemetriden alınır. ')+'Kilit bulunamazsa tam arama uzun sürebilir. ':'Sentetik uçuş. ')+(auto?'Otomatik seçimde ORB ve LightGlue kullanılır.':'Seçili yöntem tek başına denenir.')}
 $('new').onclick=()=>{$('ds').value=$('route').value;$('err').textContent='';help();$('dialog').showModal()}
 $('close').onclick=()=>$('dialog').close();$('method').onchange=help;$('ds').onchange=help
 $('form').onsubmit=async e=>{e.preventDefault();$('start').disabled=true
@@ -128,5 +147,6 @@ $('form').onsubmit=async e=>{e.preventDefault();$('start').disabled=true
 async function poll(){const j=await api('/job')
  if(j.state==='running'){watch=true;$('job').hidden=false;$('job').textContent=j.title+' · '+j.message+'  ';const b=document.createElement('button');b.textContent='Durdur';b.onclick=()=>api('/stop',{});$('job').append(b)}
  else if(watch){watch=false;$('job').textContent=j.message;if(j.state==='done')await init(j.route,j.title)}}
+api('/env').then(e=>{$('env').textContent='● '+(e.cuda?'CUDA · '+e.gpu:'CUDA yok')+' · torch '+(e.torch||'—')+' · OpenCV '+(e.opencv||'—')}).catch(()=>{})
 init().then(()=>{poll();setInterval(poll,3000)}).catch(e=>$('assessment').textContent=e.message)
 </script></html>

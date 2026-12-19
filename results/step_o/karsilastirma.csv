@@ -1,0 +1,18 @@
+video,harita,yontem,fov_deg,ortam,kare,MAP,VO,LOST,ilk_dogru_konum_s,yanlis_kilit_gt5m,ort_hata_m,maks_hata_m,kare_5m_ici_pct,FPS,klasor
+dji0021,esri,ORB,71.532,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,7.52,lg_scratch/step_o/0021_esri_orb_h71
+dji0021,esri,ORB,24.8,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,152.03,lg_scratch/step_o/0021_esri_orb_h25
+dji0022,esri,ORB,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",51,0,0,51,,0,,,,5.54,lg_scratch/step_o/0022_esri_orb
+dji0018,esri,ORB,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",36,0,0,36,,0,,,,8.25,lg_scratch/step_o/0018_esri_orb
+dji0021,esri,SIFT,71.532,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,7.92,lg_scratch/step_o/0021_esri_sift_h71
+dji0021,esri,SIFT,24.8,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,9.45,lg_scratch/step_o/0021_esri_sift_h25
+dji0022,esri,SIFT,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",51,0,0,51,,0,,,,3.17,lg_scratch/step_o/0022_esri_sift
+dji0018,esri,SIFT,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",36,0,0,36,,0,,,,4.36,lg_scratch/step_o/0018_esri_sift
+dji0021,google,ORB,71.532,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,12.36,lg_scratch/step_o/0021_google_orb_h71
+dji0021,google,ORB,24.8,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,401.4,lg_scratch/step_o/0021_google_orb_h24
+dji0022,google,ORB,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",51,0,0,51,,0,,,,4.21,lg_scratch/step_o/0022_google_orb
+dji0018,google,ORB,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",36,0,0,36,,0,,,,8.13,lg_scratch/step_o/0018_google_orb
+dji0021,google,SIFT,71.532,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,10.86,lg_scratch/step_o/0021_google_sift_h71
+dji0021,google,SIFT,24.8,"Linux VM, CPU, OpenCV 5.1",116,0,0,116,,0,,,,13.51,lg_scratch/step_o/0021_google_sift_h24
+dji0022,google,SIFT,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",51,0,0,51,,0,,,,3.11,lg_scratch/step_o/0022_google_sift
+dji0018,google,SIFT,24.8 (izdüşüm),"Linux VM, CPU, OpenCV 5.1",36,0,0,36,,0,,,,4.51,lg_scratch/step_o/0018_google_sift
+dji0021,esri,AUTO (ORB/LG),71.532,"Windows, .venv-lg, CUDA (ALIKED+LightGlue), 3 kare doğrulama",3,0,0,3,,0,,,,0.33,lg_scratch/panel_runs/20261220-020355-328765

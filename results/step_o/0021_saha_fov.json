@@ -1,0 +1,19 @@
+{
+ "boyali_alan": {
+  "n": 23,
+  "hfov_median": 24.47,
+  "hfov_iqr": [
+   24.36,
+   24.52
+  ]
+ },
+ "daire": {
+  "n": 24,
+  "hfov_median": 24.83,
+  "hfov_iqr": [
+   24.8,
+   24.87
+  ]
+ },
+ "tumu_medyan": 24.77
+}

@@ -10,6 +10,14 @@ Proje klasöründeki **Ucus-Paneli.cmd** dosyasını çift tıkla. Tarayıcı ot
 4. **Yeni test** ile bir rota, yöntem ve kare sayısı seç. İlk denemede Kampüs · Google, ORB ve 3 kareyi öneririm. Ardından tam koşu için tüm kareleri seç. Aynı rota ve kare sayısıyla kıyasla. Aynı anda iki test çalıştırmak hız ölçümünü etkiler. DJI otomatik testi her karede haritayı yeniden aradığında birkaç dakika sürebilir.
 5. Sonuç hazır olduğunda panel açar ve yorumlar. CSV dosyaları konum verisi içerir. Paylaşmadan önce kontrol et.
 
+## Gerçek uçuşlar (Adım O)
+
+- **Uçuş ve harita** listesi iki gruba ayrıldı: *Gerçek uçuş · DJI Air 3S* ve *Simülasyon*.
+- **DJI 0021 · kalibre FOV 24,8°** kaydı tele kameranın ölçülen görüş açısıyla çalışır. Eski 0021 kayıtları 71,5° varsayımıyla çalışır.
+- **DJI 0022 / 0018 · eğik → yer düzlemi** rotaları, eğik kameradan yer düzlemine izdüşürülmüş karelerdir. **Ham eğik kare** seçeneği açıkken soldaki görünüm videodaki kareyi gösterir. Kapalıyken izdüşümü gösterir. Kare merkezi aracın altındaki noktadır. Kamera önü gördüğü için görüntülenen alan 70–250 m ileridedir. Harita kesiti bu yüzden geniş tutulur.
+- Gerçek uçuş seçiliyken **Tanı · neden konum bulunamadı?** bölümü açılır. Bu bölüm `results/step_o/tani_ozet.csv` satırlarını ve `lg_scratch/step_o/vis` görsellerini gösterir: ölçek karşılaştırması, izdüşüm üst üste görünümü, bina paralaksı ve ORB eşleşme noktaları. "tanı" satırları doğru konumu kullanır ve yalnız hata ayıklama içindir.
+- Üst şeritte panelin çalıştığı Python ortamının CUDA durumu yazar. Yeni rotalar ve CUDA satırı için panel sunucusunun yeniden başlatılması gerekir: sunucu penceresinde Ctrl+C, ardından **Ucus-Paneli.cmd**.
+
 ## Sayıları nasıl okumalı?
 
 - Mavi nokta kayıtlı referans, turuncu işaret sistemin tahmini. Mavi noktanın tek başına görünmesi konumun bulunduğunu göstermez. GPS, değerlendirme ve harita kesitini göstermek için kullanılır.

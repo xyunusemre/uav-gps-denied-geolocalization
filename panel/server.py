@@ -19,13 +19,35 @@ COAST = DATA/"coastal_agri" if (DATA/"coastal_agri/frames").is_dir() else CAMPUS
 DJI = WORK/"dji0021"
 ESRI = ROOT/"maps_alt/kampus_esri_utm35n.tif"
 GOOGLE = CAMPUS/"sakarya_kampus_ref.tif"
+REAL = WORK/"real"
+ESRI_T, GOOGLE_T = "Esri", "Google"
+# key: (title, dataset, map, extra pipeline options, map crop half-width in map px, view kind)
 ROUTES = {
     "dji_esri": ("DJI 0021 · Esri", DJI, ESRI),
     "dji_google": ("DJI 0021 · Google", DJI, GOOGLE),
+    "dji21t_esri": ("DJI 0021 · Esri · kalibre FOV 24,8°", DJI, ESRI),
+    "dji21t_google": ("DJI 0021 · Google · kalibre FOV 24,8°", DJI, GOOGLE),
+    "dji22_esri": ("DJI 0022 · Esri · eğik → yer düzlemi", REAL/"dji0022_ipm", ESRI),
+    "dji22_google": ("DJI 0022 · Google · eğik → yer düzlemi", REAL/"dji0022_ipm", GOOGLE),
+    "dji18_esri": ("DJI 0018 · Esri · eğik → yer düzlemi", REAL/"dji0018_ipm", ESRI),
+    "dji18_google": ("DJI 0018 · Google · eğik → yer düzlemi", REAL/"dji0018_ipm", GOOGLE),
     "esri": ("Kampüs · Esri", CAMPUS, ESRI),
     "google": ("Kampüs · Google", CAMPUS, GOOGLE),
     "sapanca": ("Sapanca · Kıyı", COAST, COAST/"coastal_agri_ref.tif"),
 }
+EXTRA = {"dji21t_esri": ["--hfov", "24.8"], "dji21t_google": ["--hfov", "24.8"]}
+GROUPS = {"Gerçek uçuş · DJI Air 3S": [k for k in ROUTES if k.startswith("dji")],
+          "Simülasyon": [k for k in ROUTES if not k.startswith("dji")]}
+
+
+def view(route):
+    """How the panel shows a route: nadir frames or ground-plane (IPM) canvases of oblique video."""
+    ipm = (ROUTES[route][1]/"valid_mask.png").is_file()
+    return dict(kind="ipm" if ipm else ("nadir" if route.startswith("dji") else "sim"),
+                w=520 if ipm else (160 if route.startswith("dji") else 300),
+                video=ROUTES[route][1].name)
+
+
 MODES = {"auto_kf":"Otomatik · ORB + LightGlue", "orb_kf":"ORB + Kalman",
          "orb":"ORB", "sift":"SIFT", "adaptive_kf":"Adaptif LightGlue"}
 PROFILES = {"split":"Dinamik CPU / GPU", "orb":"GPU eşleştirme", "both":"GPU eşleştirme ve akış", "off":"OpenCV + LightGlue"}
@@ -67,6 +89,14 @@ def catalog():
         for tag in ["orb","sift"]:
             add(WORK/route,route,tag,MODES[tag]+" · Gerçek uçuş")
             add(ROOT/"results/step_g"/("e11_"+src+"_auto"),route,tag,MODES[tag]+" · E11 arşivi")
+    O = WORK/"step_o"
+    for route, pref, hs in [("dji_esri","0021_esri",["h71"]),("dji_google","0021_google",["h71"]),
+                            ("dji21t_esri","0021_esri",["h25"]),("dji21t_google","0021_google",["h24"]),
+                            ("dji22_esri","0022_esri",[""]),("dji22_google","0022_google",[""]),
+                            ("dji18_esri","0018_esri",[""]),("dji18_google","0018_google",[""])]:
+        for tag in ["orb","sift"]:
+            for h in hs:
+                add(O/(pref+"_"+tag+("_"+h if h else "")),route,tag,MODES[tag]+" · Adım O · CPU")
     for route in ["esri","sapanca"]:
         for mode,title in [("split","Dinamik CPU / GPU"),("baseline","Referans"),("orb","GPU eşleştirme"),("cuda","GPU eşleştirme ve akış")]:
             add(ROOT/"results/step_n"/mode/route,route,"auto_kf","Otomatik · "+title)
@@ -92,7 +122,13 @@ def report(key):
             return r.get(tag+"_"+k)
         pts.append(dict(mode=get("mode"),src=get("source"),inliers=num(get("inliers")),
                         err=num(get("err_m")), lat=num(get("lat")), lon=num(get("lon")),
-                        heading=num(get("heading_deg")), glat=num(r["gt_lat"]),glon=num(r["gt_lon"])))
+                        heading=num(get("heading_deg")), glat=num(r["gt_lat"]),glon=num(r["gt_lon"]),
+                        gh=num(r.get("gt_heading_deg"))))
+    gtp=ROUTES[route][1]/"ground_truth.csv"
+    if gtp.is_file():
+        src=[num(r.get("src_frame")) for r in read(gtp)]
+        for p,v in zip(pts,src):
+            p["vf"]=v
     profile=folder/"auto_ms.csv"
     stages={}
     if profile.exists():
@@ -101,10 +137,18 @@ def report(key):
     return dict(frames=pts, fps=num(summary["FPS"]), stages=stages)
 
 
-@lru_cache(maxsize=6)
-def photos(route):
-    path=ROUTES[route][1]/"frames"
+@lru_cache(maxsize=12)
+def photos(route, sub="frames"):
+    path=ROUTES[route][1]/sub
     return sorted([*path.glob("*.png"),*path.glob("*.jpg")])
+
+
+@lru_cache(maxsize=4)
+def valid_box(route):
+    m=Image.open(ROUTES[route][1]/"valid_mask.png")
+    x0,y0,x1,y1=m.getbbox()
+    pad=40
+    return max(0,x0-pad),max(0,y0-pad),min(m.width,x1+pad),min(m.height,y1+pad)
 
 
 @lru_cache(maxsize=3)
@@ -162,9 +206,44 @@ def satellite(key,i):
     x,y=_ll_to_utm_wgs84(point["glat"],point["glon"])
     x=round(tp[0]+(x-tp[3])/sc[0])
     y=round(tp[1]+(tp[4]-y)/sc[1])
-    w=160 if route.startswith("dji") else 300
+    w=view(route)["w"]
     h=round(w*9/16)
     return jpeg(im.crop((x-w,y-h,x+w,y+h)).resize((800,450)))
+
+
+@lru_cache(maxsize=1)
+def environment():
+    info=dict(python=sys.version.split()[0])
+    try:
+        import cv2
+        info["opencv"]=cv2.__version__
+    except Exception as e:
+        info["opencv"]="yok ("+type(e).__name__+")"
+    try:
+        import torch
+        info["torch"]=torch.__version__
+        info["cuda"]=bool(torch.cuda.is_available())
+        if info["cuda"]:
+            info["gpu"]=torch.cuda.get_device_name(0)
+            x=torch.ones(1024,device="cuda")
+            info["cuda_test"]=float((x*2).sum().item())==2048.0
+    except Exception as e:
+        info["torch"]="yok ("+type(e).__name__+")"
+    return info
+
+
+DIAG = ROOT/"results/step_o"
+VIS = WORK/"step_o"/"vis"
+
+
+def diagnostics(route):
+    """Step O findings for a real route: diagnostic table rows and match images."""
+    rows=[]
+    path=DIAG/"tani_ozet.csv"
+    if path.is_file():
+        rows=[r for r in read(path) if r.get("panel_rota")==route]
+    images=sorted(p.name for p in VIS.glob(route.split("_")[0]+"_*.jpg")) if VIS.is_dir() else []
+    return dict(rows=rows, images=images)
 
 
 def run(folder,cmd,meta):
@@ -207,6 +286,7 @@ def launch(options):
              "--runs",tag,"--search","tiles","--out",str(folder),"--blind","none","--limit",str(limit)]
         if route.startswith("dji"):
             cmd+=["--alt-source","sensors","--sift-scale","auto"]
+        cmd+=EXTRA.get(route,[])
         if tag=="auto_kf":
             cmd+=["--profile","--cuda-vision",profile]
             if profile!="off":
@@ -245,7 +325,20 @@ class Handler(BaseHTTPRequestHandler):
                 html=Path(__file__).with_name("index.html").read_text(encoding="utf8")
                 return self.send(html.replace("__TOKEN__",TOKEN).encode(),"text/html; charset=utf-8")
             if u.path=="/catalog":
-                return self.send(dict(items=catalog(),routes={k:v[0] for k,v in ROUTES.items()},methods=MODES,profiles=PROFILES))
+                return self.send(dict(items=catalog(),routes={k:v[0] for k,v in ROUTES.items()},groups=GROUPS,
+                                      views={k:view(k) for k in ROUTES},methods=MODES,profiles=PROFILES))
+            if u.path=="/env":
+                return self.send(environment())
+            if u.path=="/diag":
+                route=parse_qs(u.query)["route"][0]
+                if route not in ROUTES:
+                    raise KeyError(route)
+                return self.send(diagnostics(route))
+            if u.path=="/diagimg":
+                q0=parse_qs(u.query); name=q0["name"][0]
+                if "/" in name or "\\" in name or not name.endswith(".jpg"):
+                    raise KeyError(name)
+                return self.send((VIS/name).read_bytes(),"image/jpeg")
             if u.path=="/job":
                 with LOCK:
                     return self.send({k:v for k,v in JOB.items() if k!="proc"})
@@ -262,7 +355,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path=="/sat":
                 return self.send(satellite(key,i),"image/jpeg")
             if u.path=="/photo":
-                with Image.open(photos(route)[i]) as im:
+                kind=q.get("kind",["frames"])[0]
+                if kind=="orig" and photos(route,"orig"):
+                    src=photos(route,"orig")[i]
+                else:
+                    src=photos(route)[i]
+                with Image.open(src) as im:
+                    if kind!="orig" and view(route)["kind"]=="ipm":
+                        im=im.crop(valid_box(route))
                     im.thumbnail((960,540))
                     return self.send(jpeg(im.convert("RGB")),"image/jpeg")
         except (BrokenPipeError,ConnectionResetError):

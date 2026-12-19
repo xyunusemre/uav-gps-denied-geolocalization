@@ -1,0 +1,8 @@
+{
+ "frames_used": 57,
+ "best_shift_s": 0.32,
+ "takeoff_above_ground_m": 1.56,
+ "rms_at_best": 0.00639,
+ "rms_at_zero_shift": 0.00679,
+ "note": "positive shift: the barometer value for a frame is read tau seconds later"
+}

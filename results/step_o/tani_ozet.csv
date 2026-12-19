@@ -1,0 +1,43 @@
+panel_rota,deney,arama,bilgi,sonuc,not
+dji_esri,ORB + VO boru hattı,global (karo oylama),"baro irtifa, FOV 71,5° (varsayım)",0/116 karede harita kilidi,"7.52 FPS, Linux VM CPU"
+dji21t_esri,ORB + VO boru hattı,global (karo oylama),"baro irtifa, FOV 24,8° (kalibre)",0/116 karede harita kilidi,"ORB ölçeği 0,06–0,09: kare 77–115 px genişliğe küçülüyor, çoğu karede eşleştirme yapılmadı; Linux VM CPU"
+dji_esri,SIFT + VO boru hattı,global (karo oylama),"baro irtifa, FOV 71,5° (varsayım)",0/116 karede harita kilidi,"7.92 FPS, Linux VM CPU"
+dji21t_esri,SIFT + VO boru hattı,global (karo oylama),"baro irtifa, FOV 24,8° (kalibre)",0/116 karede harita kilidi,SIFT de kilit bulmadı; Linux VM CPU
+dji21t_esri,"NCC (gri, gradyan, kenar, kırmızı, yön)",global (tüm harita),"baro, FOV 24,8°, pusula yönü",0/15 denemede ≤10 m,en iyi tepe hatası medyan 493 m
+dji21t_esri,"NCC, aynı temsiller",tanı: GNSS çevresi 300 m,"baro, FOV, pusula + GNSS kesiti",0/15 denemede ≤10 m,medyan 152 m; saha yeşilden maviye boyanmış
+dji21t_esri,SIFT + RANSAC,tanı: GNSS çevresi 300 m,"baro, FOV, pusula + GNSS kesiti",0/3 karede ≤10 m,"inlier 0, 0, 0"
+dji22_esri,ORB + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/51 karede harita kilidi,"5.54 FPS, Linux VM CPU"
+dji22_esri,SIFT + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/51 karede harita kilidi,"3.17 FPS, Linux VM CPU"
+dji22_esri,"NCC (gri, gradyan, yön, kırmızı)",global (tüm harita),izdüşüm + pusula,0/24 denemede ≤10 m,medyan 590 m
+dji22_esri,"NCC, aynı temsiller",tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/24 denemede ≤10 m,medyan 128 m
+dji22_esri,ORB + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 6; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji22_esri,SIFT + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 2; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji18_esri,ORB + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/36 karede harita kilidi,"8.25 FPS, Linux VM CPU"
+dji18_esri,SIFT + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/36 karede harita kilidi,"4.36 FPS, Linux VM CPU"
+dji18_esri,"NCC (gri, gradyan, yön, kırmızı)",global (tüm harita),izdüşüm + pusula,0/24 denemede ≤10 m,medyan 620 m
+dji18_esri,"NCC, aynı temsiller",tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/24 denemede ≤10 m,medyan 171 m
+dji18_esri,ORB + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 3; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji18_esri,SIFT + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 0; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji_google,ORB + VO boru hattı,global (karo oylama),"baro irtifa, FOV 71,5° (varsayım)",0/116 karede harita kilidi,"12.36 FPS, Linux VM CPU"
+dji21t_google,ORB + VO boru hattı,global (karo oylama),"baro irtifa, FOV 24,8° (kalibre)",0/116 karede harita kilidi,"ORB ölçeği 0,06–0,09: kare 77–115 px genişliğe küçülüyor, çoğu karede eşleştirme yapılmadı; Linux VM CPU"
+dji_google,SIFT + VO boru hattı,global (karo oylama),"baro irtifa, FOV 71,5° (varsayım)",0/116 karede harita kilidi,"10.86 FPS, Linux VM CPU"
+dji21t_google,SIFT + VO boru hattı,global (karo oylama),"baro irtifa, FOV 24,8° (kalibre)",0/116 karede harita kilidi,SIFT de kilit bulmadı; Linux VM CPU
+dji21t_google,"NCC (gri, gradyan, kenar, kırmızı, yön)",global (tüm harita),"baro, FOV 24,8°, pusula yönü",0/15 denemede ≤10 m,en iyi tepe hatası medyan 485 m
+dji21t_google,"NCC, aynı temsiller",tanı: GNSS çevresi 300 m,"baro, FOV, pusula + GNSS kesiti",0/15 denemede ≤10 m,medyan 106 m; saha yeşilden maviye boyanmış
+dji21t_google,SIFT + RANSAC,tanı: GNSS çevresi 300 m,"baro, FOV, pusula + GNSS kesiti",0/3 karede ≤10 m,"inlier 0, 0, 2"
+dji22_google,ORB + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/51 karede harita kilidi,"4.21 FPS, Linux VM CPU"
+dji22_google,SIFT + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/51 karede harita kilidi,"3.11 FPS, Linux VM CPU"
+dji22_google,"NCC (gri, gradyan, yön, kırmızı)",global (tüm harita),izdüşüm + pusula,0/24 denemede ≤10 m,medyan 484 m
+dji22_google,"NCC, aynı temsiller",tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/24 denemede ≤10 m,medyan 63 m
+dji22_google,ORB + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 6; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji22_google,SIFT + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 2; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji18_google,ORB + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/36 karede harita kilidi,"8.13 FPS, Linux VM CPU"
+dji18_google,SIFT + VO boru hattı,global (karo oylama),"yer düzlemi izdüşümü (baro, gimbal, pusula, FOV 24,8°)",0/36 karede harita kilidi,"4.51 FPS, Linux VM CPU"
+dji18_google,"NCC (gri, gradyan, yön, kırmızı)",global (tüm harita),izdüşüm + pusula,0/24 denemede ≤10 m,medyan 899 m
+dji18_google,"NCC, aynı temsiller",tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/24 denemede ≤10 m,medyan 149 m
+dji18_google,ORB + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 3; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji18_google,SIFT + RANSAC,tanı: GNSS çevresi 400 m,izdüşüm + GNSS kesiti,0/6 karede ≤10 m,inlier medyan 0; çatılar yer düzleminde kayar (hesap: 15 m çatı, 20° bakış ≈ 40 m)
+dji_esri,Ölçek ve kamera kontrolü,"kareler arası, GNSS yok",baro + görüntü,kalkış noktası sahadan 1.36 m yüksek; FOV 24.77°,"dosyadaki kamera FC9184 (70 mm tele, 19,35 mm); 71,5° varsayımı ölçeği 3.3 kat büyük alıyordu; baro gecikmesi ≈0.32 s"
+dji_google,Ölçek ve kamera kontrolü,"kareler arası, GNSS yok",baro + görüntü,kalkış noktası sahadan 1.36 m yüksek; FOV 24.77°,"dosyadaki kamera FC9184 (70 mm tele, 19,35 mm); 71,5° varsayımı ölçeği 3.3 kat büyük alıyordu; baro gecikmesi ≈0.32 s"
+dji21t_esri,Ölçek ve kamera kontrolü,"kareler arası, GNSS yok",baro + görüntü,kalkış noktası sahadan 1.36 m yüksek; FOV 24.77°,"dosyadaki kamera FC9184 (70 mm tele, 19,35 mm); 71,5° varsayımı ölçeği 3.3 kat büyük alıyordu; baro gecikmesi ≈0.32 s"
+dji21t_google,Ölçek ve kamera kontrolü,"kareler arası, GNSS yok",baro + görüntü,kalkış noktası sahadan 1.36 m yüksek; FOV 24.77°,"dosyadaki kamera FC9184 (70 mm tele, 19,35 mm); 71,5° varsayımı ölçeği 3.3 kat büyük alıyordu; baro gecikmesi ≈0.32 s"

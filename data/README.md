@@ -53,6 +53,8 @@ The tool needs no ffmpeg: it parses the MP4 boxes in Python, decodes the telemet
 | `telemetry_all.csv` | telemetry of every video frame |
 | `meta.json` | source, camera, assumptions and the pipeline settings (`hfov_deg`, `alt_m`, `mask_bottom_y`) |
 
+**Correction (step O):** the embedded metadata names the camera of `0021` (and of 0016, 0018, 0019, 0022, 0023) as `DJI FC9184`, the 70 mm medium tele camera (focal length 19.35 mm). The court markings give a horizontal FOV of 24.8°, not 71.5°; pass `--hfov 24.8` for this video. 0012, 0017 and 0063 use the wide camera `FC9113` (8.67 mm). Oblique clips are turned into ground-plane datasets with `tools/dji_oblique_to_dataset.py`; see [`results/step_o/README.md`](../results/step_o/README.md).
+
 Notes: the ground truth is consumer GNSS (metre level), so real-data errors below a few metres are not meaningful. The horizontal field of view (71.5°) is derived from DJI's 84° diagonal FOV assuming a 4:3 sensor without crop and should be calibrated. The Air 3S gimbal pans ±27°, so the camera heading is the gimbal yaw, not the aircraft yaw.
 
 ## Ground-truth columns

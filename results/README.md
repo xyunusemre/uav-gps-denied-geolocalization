@@ -24,3 +24,7 @@ The four campus configurations run natively on Windows on the same laptop (Intel
 ## Column names
 
 The tables use Turkish column names: `Kume` subset of frames, `Yontem` configuration, `Kare` number of frames, `MAP (%)` share of frames with an accepted map match, `VO (%)` share carried by visual odometry, `LOST (%)` share without an estimate, `Ort. Inlier (MAP)` mean inlier count, `MAE`, `RMSE`, `Maks. Hata` mean, RMS and maximum position error (m), `MAE-MAP` / `MAE-VO` mean error in each mode, `Heading MAE (deg)` mean absolute heading error.
+
+## `step_o/`
+
+Real DJI flights, step O (Turkish): video inventory, camera and scale checks, ground-plane datasets of two oblique clips and initial-fix tests. Only summary tables without coordinates are kept here; see `step_o/README.md`.
