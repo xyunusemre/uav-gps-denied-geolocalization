@@ -1,0 +1,6 @@
+kabul (>=15 inlier): n=28, kare basina geometri ortanca 16.6 m (en fazla 21.5); ortanca geometri (11.8 deg, 0.832) ortanca 16.9 m (en fazla 17.3); kaldirac ort. 203 m
+iz uyumlu (>=8 inlier): n=40, kare basina geometri ortanca 15.8 m (en fazla 24.0); ortanca geometri (11.9 deg, 0.839) ortanca 15.2 m (en fazla 16.0); kaldirac ort. 203 m
+kabul (>=15 inlier) : kare yok
+iz uyumlu (>=8 inlier): n=23, kare basina geometri ortanca 16.8 m (en fazla 21.0); ortanca geometri (12.1 deg, 0.832) ortanca 15.8 m (en fazla 16.5); kaldirac ort. 203 m
+kabul (>=15 inlier): n=51, kare basina geometri ortanca 10.3 m (en fazla 25.1); ortanca geometri (-0.1 deg, 0.990) ortanca 8.3 m (en fazla 11.3); kaldirac ort. 203 m
+iz uyumlu (>=8 inlier): n=51, kare basina geometri ortanca 10.3 m (en fazla 25.1); ortanca geometri (-0.1 deg, 0.990) ortanca 8.3 m (en fazla 11.3); kaldirac ort. 203 m

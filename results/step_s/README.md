@@ -74,6 +74,11 @@ Bu bölüm drone görüntüsüyle yapıldı; konum sonucudur. Veri, Adım O'nun 
 - **0022 + Esri:** en iyi aday 32 karede doğru bölgede, ama inlier en fazla 13. 15 eşiği geçilmedi; yanlış kabul de yok. İz kontrolüyle (8+ inlier) 23 kare tek ize uyuyor, hepsi doğru bölgede. Bu satır betiğin iz kontrolü eklenmiş ikinci koşusundan (`dji0022_ipm_esri_v2*`); diğer sayılar iki koşuda aynı.
 - **0018:** ayak izi ~60×50 m; Adım R ve S eşiğinin çok altında, beklendiği gibi bulunamadı.
 - **Kontrol (aynı geometri, kusursuz tuval):** her kare doğru bölgede, ama uçak konumu hatası ortancası yine 10,3 m. Eğik bakışta ayak izi uçağın 150–250 m önünde. Eşleşmedeki küçük dönüş/ölçek farkı ve iki harita kaynağı arasındaki yerel kayma, bu kaldıraçla 10 m düzeyine büyüyor. Gerçek karelerde ortanca 15,8 m; yani Adım Q'daki ~16 m'lik ofsetin büyük kısmı bu kaldıraç etkisiyle açıklanabilir.
+- **Ortanca geometriyle geri adım** (`tools/step_s_median_geometry.py`, sonuç `gercek/ortanca_geometri.txt`; GNSS'siz, yalnız puanlamada GNSS):
+  - Her kare kendi dönüş/ölçeği yerine seçilen karelerin ortanca dönüş/ölçeğini kullanınca yayılma azaldı. Gerçek 0022 + Google iz uyumlu karelerde en fazla hata 24,0 m'den 16,0 m'ye indi; ortanca 15,8 m'den 15,2 m'ye.
+  - Kontrolde ortanca 10,3 m'den 8,3 m'ye, en fazla 25,1 m'den 11,3 m'ye indi.
+  - Kare başına gürültü (dönüş std 0,7–1,6°, ölçek std %1,5–3,3, kaldıraç ortalaması 203 m) böylece büyük ölçüde gideriliyor. Kalan ~15 m sabit bir sapma.
+  - Bu sapmanın ~8 m'si haritadan üretilmiş kontrolde de var: harita kaynakları arası fark ve kaldıraç. Kalan ~7 m drone tarafına ait (zemin eğimi, eğim açısı veya ölçek hatası olabilir; ayrıştırılmadı).
 - Bu sonuçlar tek bir 10 s'lik klipten geliyor. Genelleme için başka uçuş gerekir.
 
 ## Komut
