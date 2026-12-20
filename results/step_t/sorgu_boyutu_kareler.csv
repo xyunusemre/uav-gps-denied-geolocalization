@@ -1,0 +1,117 @@
+ayar,query_id,inliers,second_inliers,hata_m,time_s
+karo ve sorgu 640,seg_25,40,17,3.13,18.16
+karo ve sorgu 640,seg_27,145,0,2.86,14.18
+karo ve sorgu 640,v2_01,0,0,,15.87
+karo ve sorgu 640,v2_02,0,0,,15.1
+karo ve sorgu 640,v2_06,0,0,,15.96
+karo ve sorgu 640,v2_27,0,0,,14.81
+karo ve sorgu 640,v2_28,0,0,,13.85
+karo ve sorgu 640,v2_29,0,0,,14.3
+karo ve sorgu 640,v2_31,61,0,2.45,16.74
+karo ve sorgu 640,v2_35,15,0,1623.34,16.16
+karo ve sorgu 640,v2_37,15,0,1.51,15.53
+karo ve sorgu 640,v2_38,0,0,,15.52
+karo ve sorgu 640,v3_09,19,0,989.58,15.08
+karo ve sorgu 640,seg_09,146,0,56.64,17.32
+karo ve sorgu 640,seg_23,0,0,,16.38
+karo ve sorgu 640,seg_28,45,0,61.58,16.58
+karo ve sorgu 640,seg_29,0,0,,14.98
+karo ve sorgu 640,v2_03,0,0,,17.36
+karo ve sorgu 640,v2_04,23,0,54.71,17.29
+karo ve sorgu 640,v2_05,0,0,,16.65
+karo ve sorgu 640,v2_07,0,0,,16.65
+karo ve sorgu 640,v2_11,0,0,,16.92
+karo ve sorgu 640,v2_13,0,0,,17.17
+karo ve sorgu 640,v2_14,0,0,,17.28
+karo ve sorgu 640,v2_15,0,0,,17.89
+karo ve sorgu 640,v2_17,0,0,,16.98
+karo ve sorgu 640,v2_21,0,0,,15.31
+karo ve sorgu 640,v2_30,0,0,,15.44
+karo ve sorgu 640,v3_07,0,0,,16.72
+karo ve sorgu 960,seg_25,0,0,,21.9
+karo ve sorgu 960,seg_27,114,0,3.17,20.5
+karo ve sorgu 960,v2_01,0,0,,19.04
+karo ve sorgu 960,v2_02,0,0,,17.99
+karo ve sorgu 960,v2_06,0,0,,19.91
+karo ve sorgu 960,v2_27,0,0,,18.08
+karo ve sorgu 960,v2_28,0,0,,19.8
+karo ve sorgu 960,v2_29,0,0,,20.58
+karo ve sorgu 960,v2_31,0,0,,23.26
+karo ve sorgu 960,v2_35,0,0,,20.41
+karo ve sorgu 960,v2_37,0,0,,21.07
+karo ve sorgu 960,v2_38,0,0,,21.0
+karo ve sorgu 960,v3_09,0,0,,21.01
+karo ve sorgu 960,seg_09,127,0,56.51,22.24
+karo ve sorgu 960,seg_23,0,0,,21.37
+karo ve sorgu 960,seg_28,0,0,,20.48
+karo ve sorgu 960,seg_29,0,0,,20.58
+karo ve sorgu 960,v2_03,0,0,,20.48
+karo ve sorgu 960,v2_04,0,0,,20.35
+karo ve sorgu 960,v2_05,0,0,,20.66
+karo ve sorgu 960,v2_07,0,0,,20.37
+karo ve sorgu 960,v2_11,0,0,,19.81
+karo ve sorgu 960,v2_13,0,0,,20.8
+karo ve sorgu 960,v2_14,0,0,,20.54
+karo ve sorgu 960,v2_15,0,0,,23.12
+karo ve sorgu 960,v2_17,0,0,,22.11
+karo ve sorgu 960,v2_21,0,0,,20.09
+karo ve sorgu 960,v2_30,0,0,,21.2
+karo ve sorgu 960,v3_07,0,0,,21.49
+sorgu 320,seg_25,0,0,,9.98
+sorgu 320,seg_27,58,36,1.85,8.68
+sorgu 320,v2_01,0,0,,9.32
+sorgu 320,v2_02,0,0,,8.79
+sorgu 320,v2_06,0,0,,9.14
+sorgu 320,v2_27,0,0,,8.92
+sorgu 320,v2_28,0,0,,8.73
+sorgu 320,v2_29,0,0,,9.27
+sorgu 320,v2_31,64,0,3.0,10.73
+sorgu 320,v2_35,0,0,,8.82
+sorgu 320,v2_37,41,0,1.16,10.47
+sorgu 320,v2_38,0,0,,10.23
+sorgu 320,v3_09,0,0,,9.48
+sorgu 320,seg_09,56,0,57.21,9.32
+sorgu 320,seg_23,0,0,,10.16
+sorgu 320,seg_28,0,0,,9.07
+sorgu 320,seg_29,18,0,592.2,10.02
+sorgu 320,v2_03,0,0,,9.46
+sorgu 320,v2_04,0,0,,10.0
+sorgu 320,v2_05,0,0,,10.0
+sorgu 320,v2_07,0,0,,9.0
+sorgu 320,v2_11,0,0,,9.57
+sorgu 320,v2_13,0,0,,9.88
+sorgu 320,v2_14,0,0,,9.37
+sorgu 320,v2_15,0,0,,8.86
+sorgu 320,v2_17,0,0,,8.99
+sorgu 320,v2_21,0,0,,8.93
+sorgu 320,v2_30,0,0,,9.38
+sorgu 320,v3_07,0,0,,8.6
+sorgu 448,seg_25,27,22,3.68,12.63
+sorgu 448,seg_27,80,18,4.0,10.71
+sorgu 448,v2_01,0,0,,11.12
+sorgu 448,v2_02,0,0,,11.01
+sorgu 448,v2_06,0,0,,10.92
+sorgu 448,v2_27,0,0,,11.01
+sorgu 448,v2_28,0,0,,10.51
+sorgu 448,v2_29,0,0,,10.65
+sorgu 448,v2_31,77,0,2.93,12.26
+sorgu 448,v2_35,0,0,,11.11
+sorgu 448,v2_37,33,0,0.74,12.38
+sorgu 448,v2_38,0,0,,11.09
+sorgu 448,v3_09,0,0,,11.55
+sorgu 448,seg_09,78,0,57.84,13.15
+sorgu 448,seg_23,26,0,32.94,12.02
+sorgu 448,seg_28,35,0,74.08,11.85
+sorgu 448,seg_29,20,0,11.73,11.78
+sorgu 448,v2_03,0,0,,12.57
+sorgu 448,v2_04,18,0,16.91,12.11
+sorgu 448,v2_05,38,0,44.82,12.13
+sorgu 448,v2_07,0,0,,11.57
+sorgu 448,v2_11,0,0,,12.08
+sorgu 448,v2_13,0,0,,12.2
+sorgu 448,v2_14,30,0,39.49,11.52
+sorgu 448,v2_15,0,0,,12.73
+sorgu 448,v2_17,0,0,,11.39
+sorgu 448,v2_21,0,0,,10.77
+sorgu 448,v2_30,0,0,,10.9
+sorgu 448,v3_07,0,0,,11.41

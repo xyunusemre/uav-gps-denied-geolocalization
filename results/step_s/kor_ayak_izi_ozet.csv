@@ -1,0 +1,11 @@
+kosu,ayak_izi,width_m,sorgu,karo,dogru,yakin,yanlis,ret,medyan_en_iyi_inlier,medyan_ikinci_inlier,en_iyi_aday_dogru,yanlis_en_iyi_max_inlier,ikinci_max_inlier
+aliked_esri_google_kare,"kare 1:1, yön hatası yok",100.0,40,84,24,1,0,15,25.0,4.0,31,23,8
+aliked_esri_google_kare,"kare 1:1, yön hatası yok",150.0,40,72,38,0,0,2,121.0,5.0,39,6,9
+aliked_esri_google_kare,"kare 1:1, yön hatası yok",200.0,40,66,39,1,0,0,223.5,5.0,39,25,12
+aliked_esri_google_kare,"kare 1:1, yön hatası yok",300.0,40,50,40,0,0,0,338.5,4.0,40,0,9
+aliked_esri_google_kare,"kare 1:1, yön hatası yok",400.0,40,40,40,0,0,0,355.5,3.0,40,0,5
+aliked_esri_google_169_yon10,"16:9 video, ±10°",100.0,40,72,3,0,0,37,4.0,3.0,16,9,6
+aliked_esri_google_169_yon10,"16:9 video, ±10°",150.0,40,66,23,1,0,16,29.5,3.5,28,19,7
+aliked_esri_google_169_yon10,"16:9 video, ±10°",200.0,40,55,35,0,0,5,78.5,4.0,37,6,7
+aliked_esri_google_169_yon10,"16:9 video, ±10°",300.0,40,36,40,0,0,0,147.0,3.0,40,0,7
+aliked_esri_google_169_yon10,"16:9 video, ±10°",400.0,40,24,40,0,0,0,171.5,2.0,40,0,4

@@ -119,6 +119,11 @@ def main():
     ap.add_argument("--tile", type=int, default=1200); ap.add_argument("--stride", type=int, default=600)
     ap.add_argument("--proc", type=int, default=640); ap.add_argument("--max-kp", type=int, default=2048)
     ap.add_argument("--min-inliers", type=int, default=15)
+    ap.add_argument("--qproc", type=int, default=0,
+                    help="largest side of the query frame (0 = same as --proc); smaller brings its GSD closer to the tiles'")
+    ap.add_argument("--topk", type=int, default=0,
+                    help="also store the K best distinct candidates (map px, inliers, angle) in a 'candidates' column")
+    ap.add_argument("--topk-distinct-px", type=float, default=110.0, help="candidates closer than this are one place")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -151,9 +156,11 @@ def main():
             mask[int(h0 * 0.80):, int(w0 * 0.82):] = 0      # watermark corner of the UAV-folder videos
         best = dict(inliers=0)
         second = 0
+        allc = []
         for ang in (0, 90, 180, 270):
             ri, rm = rot90(img, ang), rot90(mask, ang)
-            small, sd = resize_max(ri, a.proc); smask, _ = resize_max(rm, a.proc)
+            qp = a.qproc if a.qproc > 0 else a.proc
+            small, sd = resize_max(ri, qp); smask, _ = resize_max(rm, qp)
             fq = mt.feats(np.ascontiguousarray(small))
             hr, wr = ri.shape[:2]
             for (x1, y1), st, ft in bank:
@@ -178,6 +185,7 @@ def main():
                 c = cv2.perspectiveTransform(np.array([[[wr / 2.0, hr / 2.0]]], np.float32), H).reshape(2)
                 if not (0 <= c[0] < mw and 0 <= c[1] < mh):
                     continue
+                allc.append((n, float(c[0]), float(c[1]), ang))
                 if n > best["inliers"]:
                     if best["inliers"] and np.hypot(*(c - best["c"])) > 60:
                         second = max(second, best["inliers"])
@@ -187,14 +195,23 @@ def main():
         dt = time.perf_counter() - t1
         gx, gy = latlon_to_px(r.gt_lat, r.gt_lon, meta)
         row = dict(query_id=r.query_id, source=r.source, matcher=a.matcher, tile=a.tile, proc=a.proc,
+                   **({"qproc": a.qproc} if a.qproc > 0 else {}),
                    inliers=best["inliers"], second_inliers=second, time_s=round(dt, 2))
         if best["inliers"]:
-            lat, lon = px_to_latlon(*best["c"], meta)
+            lat, lon = px_to_latlon(float(best["c"][0]), float(best["c"][1]), meta)   # float64: float32 cost up to ~0.5 m
             err = haversine_m(r.gt_lat, r.gt_lon, lat, lon)
             row.update(angle=best["angle"], est_px=round(float(best["c"][0]), 1), est_py=round(float(best["c"][1]), 1),
                        gt_px=round(gx, 1), gt_py=round(gy, 1), error_m=round(err, 2))
         else:
             row.update(gt_px=round(gx, 1), gt_py=round(gy, 1), error_m=np.nan)
+        if a.topk > 0:
+            sel = []
+            for n_, cx_, cy_, an_ in sorted(allc, key=lambda t: -t[0]):
+                if all(math.hypot(cx_ - s_[0], cy_ - s_[1]) > a.topk_distinct_px for s_ in sel):
+                    sel.append([round(cx_, 1), round(cy_, 1), n_, an_])
+                if len(sel) >= a.topk:
+                    break
+            row["candidates"] = json.dumps(sel)
         rows.append(row)
         print("Q", json.dumps({k: (v if not isinstance(v, float) or np.isfinite(v) else None) for k, v in row.items()}), flush=True)
         pd.DataFrame(rows).to_csv(os.path.join(a.out, "blind_results.csv"), index=False)

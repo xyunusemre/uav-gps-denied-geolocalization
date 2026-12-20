@@ -40,3 +40,11 @@ Step Q (Turkish): GNSS outage test on the DJI clips 0022 and 0018 (VO, ORB and A
 ## `step_r/`
 
 Step R (Turkish): footprint rule from map-to-map matching (Esri against Google and back) with ALIKED + LightGlue and ORB, by footprint width, shape and heading error. Per-query tables hold a random point index, width, match counts, error and outcome, no coordinates. See `step_r/README.md`.
+
+## `step_s/`
+
+Step S (Turkish): blind initial fix by footprint width, from map-to-map matching over the whole campus map (no position prior). Per-query tables hold a random point index, width, inlier counts, error and outcome, no coordinates. See `step_s/README.md`.
+
+## `step_t/`
+
+Step T (Turkish): temporal voting over blind-search candidates of the 29 labelled UAV-folder frames and their neighbours, and query-size tests. Tables hold frame names, inlier counts, support counts and errors; candidate positions and the query list stay in `lg_scratch`. See `step_t/README.md`.

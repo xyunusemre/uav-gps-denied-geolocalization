@@ -1,0 +1,18 @@
+{
+ "dataset": "dji0022_ipm",
+ "map": "sakarya_kampus_ref.tif",
+ "frames": 51,
+ "tiles": 66,
+ "accepted": 28,
+ "accepted_within_15m": 9,
+ "accepted_within_30m": 28,
+ "best_within_30m": 50,
+ "consistent_track_frames": 28,
+ "low_bar_frames": 41,
+ "low_bar_track_frames": 40,
+ "low_bar_track_median_err_m": 15.825,
+ "low_bar_track_max_err_m": 23.96,
+ "median_scale": 0.844,
+ "median_rot_deg": 12.14,
+ "s_per_frame": 3.5
+}

@@ -27,6 +27,11 @@ Soru: Tek bir gerçek drone karesi, konum, ölçek ya da yön verilmeden tüm ka
 - **Kayık merkez.** Çok eğik üç karede doğru bölge bulundu ama kare merkezi 55–61 m kaydı.
 - **Yanlış kilitler.** İkisi de 15–19 inlier ile oluştu. Eşiği 20 inlier'a çıkarmak bunları eler, ama 15 inlier'lı ve 1,1 m hatalı doğru sonucu da kaybettirir.
 - **DJI kareleri.** Bizim tele kamerayla çekilmiş 15 karemizin hiçbirinde makul bir aday çıkmadı.
+- **Düzeltme (20.12.2026, Adım T):** Bu tablodaki hatalar, boylamın float32 hassasiyetle hesaplanmasından dolayı 0,5 m'ye kadar sapıyordu. float64 ile yeniden hesaplanan değerler:
+  - ALIKED: seg_25 3,13 m, seg_27 2,86 m, v2_31 2,45 m, v2_37 1,51 m.
+  - SuperPoint: seg_27 4,31 m.
+  - Bölge hataları 54,7–61,6 m arasında kaldı.
+  - ALIKED için doğru sayı "3 m içinde 4/29" değil, "5 m içinde 4/29 (3 m içinde 3/29)". Betik düzeltildi; kararlar değişmedi.
 - **Önceki testle tutarlılık.** Önceki kör testte sahne_27 4,15 m, sahne_09 58,6 m hatayla bulunmuştu. Bu çalışmada SuperPoint ile 4,4 m ve 56,1 m çıktı; sonuçlar tutarlı.
 
 ## Yorum

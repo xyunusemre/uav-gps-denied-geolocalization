@@ -1,0 +1,18 @@
+{
+ "dataset": "dji0018_ipm",
+ "map": "kampus_esri_utm35n.tif",
+ "frames": 36,
+ "tiles": 84,
+ "accepted": 0,
+ "accepted_within_15m": 0,
+ "accepted_within_30m": 0,
+ "best_within_30m": 1,
+ "consistent_track_frames": 0,
+ "low_bar_frames": 0,
+ "low_bar_track_frames": 0,
+ "low_bar_track_median_err_m": null,
+ "low_bar_track_max_err_m": null,
+ "median_scale": 0.9994999999999999,
+ "median_rot_deg": 13.295,
+ "s_per_frame": 2.46
+}

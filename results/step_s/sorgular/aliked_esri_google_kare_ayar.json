@@ -1,0 +1,19 @@
+{
+ "map_a": "kampus_esri_utm35n.tif",
+ "map_b": "sakarya_kampus_ref.tif",
+ "out": "lg_scratch\\step_s\\aliked_esri_google_kare.csv",
+ "widths": "100,150,200,300,400",
+ "aspect": 1.0,
+ "heading_err_deg": 0.0,
+ "points": 40,
+ "seed": 0,
+ "margin_m": 60.0,
+ "pred_err_m": 30.0,
+ "sample_width": 400.0,
+ "gsd": 0.5,
+ "min_inliers": 15,
+ "ok_m": 5.0,
+ "far_m": 15.0,
+ "distinct_m": 50.0,
+ "max_kp": 2048
+}
