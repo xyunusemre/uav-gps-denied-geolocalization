@@ -1,0 +1,12 @@
+@echo off
+rem Step Q: two consistency runs again, now logging the east/north error components.
+cd /d "%~dp0..\.."
+set TORCH_HOME=%CD%\.torch
+set PYTHONIOENCODING=utf-8
+set OMP_NUM_THREADS=4
+set PY=".venv-lg\Scripts\python.exe"
+set OUT=lg_scratch\step_q\cons2_win
+if not exist %OUT% mkdir %OUT%
+%PY% -u tools\step_q_outage.py lg_scratch\real\dji0022_ipm --map "..\uav_final\uav_final\sakarya_kampus_ref.tif" --relock aliked --window foot --consensus --start-offset-m 0 --out %OUT%\dji0022_ipm_google_aliked_cons_c0_o0.csv >> %OUT%\run.log 2>&1
+%PY% -u tools\step_q_outage.py lg_scratch\real\dji0022_ipm --map "..\uav_final\uav_final\sakarya_kampus_ref.tif" --relock aliked --window foot --consensus --start-offset-m 20 --out %OUT%\dji0022_ipm_google_aliked_cons_c0_o20.csv >> %OUT%\run.log 2>&1
+echo bitti > %OUT%\BITTI.txt

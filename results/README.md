@@ -36,3 +36,7 @@ Step P (Turkish): blind GNSS-free search of single real frames over the whole ca
 ## `step_q/`
 
 Step Q (Turkish): GNSS outage test on the DJI clips 0022 and 0018 (VO, ORB and ALIKED relock, Esri and Google maps) and a positive control with canvases rendered from the map. Per-frame tables hold only frame index, time, mode, match counts and errors, no coordinates. See `step_q/README.md`.
+
+## `step_r/`
+
+Step R (Turkish): footprint rule from map-to-map matching (Esri against Google and back) with ALIKED + LightGlue and ORB, by footprint width, shape and heading error. Per-query tables hold a random point index, width, match counts, error and outcome, no coordinates. See `step_r/README.md`.
