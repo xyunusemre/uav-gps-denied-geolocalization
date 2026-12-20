@@ -28,3 +28,11 @@ The tables use Turkish column names: `Kume` subset of frames, `Yontem` configura
 ## `step_o/`
 
 Real DJI flights, step O (Turkish): video inventory, camera and scale checks, ground-plane datasets of two oblique clips and initial-fix tests. Only summary tables without coordinates are kept here; see `step_o/README.md`.
+
+## `step_p/`
+
+Step P (Turkish): blind GNSS-free search of single real frames over the whole campus map with ALIKED + LightGlue and SuperPoint + LightGlue on the GPU. See `step_p/README.md`.
+
+## `step_q/`
+
+Step Q (Turkish): GNSS outage test on the DJI clips 0022 and 0018 (VO, ORB and ALIKED relock, Esri and Google maps) and a positive control with canvases rendered from the map. Per-frame tables hold only frame index, time, mode, match counts and errors, no coordinates. See `step_q/README.md`.
