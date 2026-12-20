@@ -1,0 +1,7 @@
+source,matcher,n,found,within_5m,within_10m,within_15m,median_error_m,mean_time_s
+dji0018,superpoint,6,0,0,0,0,,8.79
+dji0021,superpoint,3,0,0,0,0,,9.52
+dji0022,superpoint,6,0,0,0,0,,8.79
+uav29_giris_full,superpoint,6,3,1,1,1,56.12,8.18
+uav29_video2,superpoint,21,0,0,0,0,,8.38
+uav29_video3,superpoint,2,0,0,0,0,,8.53

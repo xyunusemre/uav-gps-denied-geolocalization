@@ -178,3 +178,5 @@ Bu depo, GPS'in olmadığı ya da karıştırıldığı durumlarda bir İHA'nın
 [Step N](results/step_n/README.md) profiles auto_kf and compares optional CUDA Hamming and optical flow kernels. Use --cuda-vision split --reuse-color --profile with --runs auto_kf --search tiles.
 
 [Step O](results/step_o/README.md) (Turkish) inventories the 13 real campus videos, shows from the embedded metadata that 0021 and the other oblique Air 3S clips were filmed with the 70 mm medium tele camera (horizontal FOV 24.8° calibrated on the court markings, not 71.5°), projects two oblique clips (0022, 0018) onto the ground plane with on-board sensors only, and finds no correct initial fix with ORB, SIFT or dense correlation on the Esri and Google maps.
+
+[Step P](results/step_p/README.md) (Turkish) runs a blind, GNSS-free search of single real frames over the whole campus map on the GPU: ALIKED + LightGlue places 4 of 29 hand-labelled frames of three third-party campus videos within 3 m (SuperPoint + LightGlue: 1 of 29) and none of the 15 DJI tele-camera frames.

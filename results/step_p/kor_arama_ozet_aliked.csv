@@ -1,0 +1,7 @@
+source,matcher,n,found,within_5m,within_10m,within_15m,median_error_m,mean_time_s
+dji0018,aliked,6,0,0,0,0,,17.51
+dji0021,aliked,3,0,0,0,0,,13.23
+dji0022,aliked,6,0,0,0,0,,14.48
+uav29_giris_full,aliked,6,4,2,2,2,29.98,16.36
+uav29_video2,aliked,21,4,2,2,2,28.59,16.21
+uav29_video3,aliked,2,1,0,0,0,990.07,15.89

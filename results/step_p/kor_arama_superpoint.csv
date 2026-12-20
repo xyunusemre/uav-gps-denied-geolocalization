@@ -1,0 +1,45 @@
+query_id,source,note,matcher,inliers,second_inliers,angle,error_m,sonuc,time_s
+seg_25,uav29_giris_full,ilkbahar;nadir;gsd=0.307;fit=1.572,superpoint,0,0,,,aday yok,7.49
+seg_27,uav29_giris_full,ilkbahar;nadir;gsd=0.26;fit=1.41,superpoint,105,0,0.0,4.43,dogru (<=15 m),8.21
+v2_01,uav29_video2,sonbahar;nadir;gsd=0.133;fit=1.518,superpoint,0,0,,,aday yok,8.19
+v2_02,uav29_video2,sonbahar;nadir;gsd=0.189;fit=1.872,superpoint,0,0,,,aday yok,7.96
+v2_06,uav29_video2,sonbahar;nadir;gsd=0.194;fit=1.772,superpoint,0,0,,,aday yok,7.6
+v2_27,uav29_video2,sonbahar;nadir;gsd=0.087;fit=3.193,superpoint,0,0,,,aday yok,8.34
+v2_28,uav29_video2,sonbahar;nadir;gsd=0.135;fit=1.267,superpoint,0,0,,,aday yok,8.22
+v2_29,uav29_video2,sonbahar;nadir;gsd=0.149;fit=4.179,superpoint,0,0,,,aday yok,9.17
+v2_31,uav29_video2,sonbahar;nadir;gsd=0.169;fit=1.531,superpoint,0,0,,,aday yok,7.89
+v2_35,uav29_video2,sonbahar;nadir;gsd=0.165;fit=1.181,superpoint,0,0,,,aday yok,8.52
+v2_37,uav29_video2,sonbahar;nadir;gsd=0.141;fit=0.778,superpoint,0,0,,,aday yok,8.52
+v2_38,uav29_video2,sonbahar;nadir;gsd=0.137;fit=1.603,superpoint,0,0,,,aday yok,8.89
+v3_09,uav29_video3,kis;nadir;gsd=0.143;fit=0.951,superpoint,0,0,,,aday yok,8.48
+seg_09,uav29_giris_full,sonbahar;egik;gsd=0.348;fit=1.744,superpoint,71,0,0.0,56.12,"dogru bolge, merkez kayik (15-100 m)",8.4
+seg_23,uav29_giris_full,ilkbahar;egik;gsd=0.309;fit=4.424,superpoint,0,0,,,aday yok,8.17
+seg_28,uav29_giris_full,ilkbahar;egik;gsd=0.47;fit=1.818,superpoint,46,0,90.0,65.61,"dogru bolge, merkez kayik (15-100 m)",8.42
+seg_29,uav29_giris_full,ilkbahar;egik;gsd=0.201;fit=1.001,superpoint,0,0,,,aday yok,8.36
+v2_03,uav29_video2,sonbahar;egik;gsd=0.248;fit=2.124,superpoint,0,0,,,aday yok,8.06
+v2_04,uav29_video2,sonbahar;egik;gsd=0.276;fit=1.939,superpoint,0,0,,,aday yok,10.22
+v2_05,uav29_video2,sonbahar;egik;gsd=0.229;fit=2.242,superpoint,0,0,,,aday yok,9.55
+v2_07,uav29_video2,sonbahar;egik;gsd=0.242;fit=1.722,superpoint,0,0,,,aday yok,7.8
+v2_11,uav29_video2,sonbahar;egik;gsd=0.62;fit=2.211,superpoint,0,0,,,aday yok,8.13
+v2_13,uav29_video2,sonbahar;egik;gsd=0.356;fit=2.506,superpoint,0,0,,,aday yok,8.2
+v2_14,uav29_video2,sonbahar;egik;gsd=0.189;fit=3.335,superpoint,0,0,,,aday yok,7.76
+v2_15,uav29_video2,sonbahar;egik;gsd=0.311;fit=1.202,superpoint,0,0,,,aday yok,8.07
+v2_17,uav29_video2,sonbahar;egik;gsd=0.511;fit=3.251,superpoint,0,0,,,aday yok,8.56
+v2_21,uav29_video2,sonbahar;egik;gsd=0.213;fit=3.485,superpoint,0,0,,,aday yok,7.98
+v2_30,uav29_video2,sonbahar;egik;gsd=0.225;fit=2.779,superpoint,0,0,,,aday yok,8.32
+v3_07,uav29_video3,kis;egik;gsd=0.865;fit=4.875,superpoint,0,0,,,aday yok,8.58
+0022_00,dji0022,pitch=-23.3;alt=88.8;range=206m,superpoint,0,0,,,aday yok,8.69
+0022_10,dji0022,pitch=-23.3;alt=88.8;range=206m,superpoint,0,0,,,aday yok,8.92
+0022_20,dji0022,pitch=-23.3;alt=87.3;range=203m,superpoint,0,0,,,aday yok,9.55
+0022_30,dji0022,pitch=-23.3;alt=84.5;range=196m,superpoint,0,0,,,aday yok,8.43
+0022_40,dji0022,pitch=-23.3;alt=81.1;range=188m,superpoint,0,0,,,aday yok,8.28
+0022_50,dji0022,pitch=-23.3;alt=78.1;range=181m,superpoint,0,0,,,aday yok,8.84
+0018_00,dji0018,pitch=-18.1;alt=38.8;range=119m,superpoint,0,0,,,aday yok,8.1
+0018_07,dji0018,pitch=-19.7;alt=40.3;range=113m,superpoint,0,0,,,aday yok,8.25
+0018_14,dji0018,pitch=-21.3;alt=41.4;range=106m,superpoint,0,0,,,aday yok,8.4
+0018_21,dji0018,pitch=-22.9;alt=43.2;range=102m,superpoint,0,0,,,aday yok,8.56
+0018_28,dji0018,pitch=-24.5;alt=44.5;range=98m,superpoint,0,0,,,aday yok,9.75
+0018_35,dji0018,pitch=-25.9;alt=45.6;range=94m,superpoint,0,0,,,aday yok,9.66
+0021_000,dji0021,nadir,superpoint,0,0,,,aday yok,9.76
+0021_057,dji0021,nadir,superpoint,0,0,,,aday yok,9.63
+0021_115,dji0021,nadir,superpoint,0,0,,,aday yok,9.17
